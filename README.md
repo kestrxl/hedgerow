@@ -24,8 +24,8 @@ Target board: **Seeed Studio XIAO nRF52840** (plain or Sense), the same board us
 | Tap 1 to 8 times | Types that slot. The LED shows each slot's colour as you tap. |
 | Press while typing | Stops typing. |
 | Hold (2 s, adjustable) | Cancels, nothing is typed. LED steady red. |
-| Tap, then hold 10 s | Config mode. LED turns steady green and stays green until config is finished. Same gesture again leaves config mode. Works without the fob (lost-fob recovery). |
-| 2 taps, then hold 10 s | Restarts the hub. LED turns steady yellow, then the hub restarts and looks for the fob again. |
+| Hold 10 s | Config mode. LED turns steady green and stays green until config is finished. Same gesture again leaves config mode. Works without the fob (lost-fob recovery). |
+| Tap, then hold 10 s | Restarts the hub. LED turns steady yellow, then the hub restarts and looks for the fob again. |
 | Fob moves away | After the lock delay, sends Win+L (Windows, Linux, ChromeOS) or Ctrl+Cmd+Q (macOS). Presses are ignored until the fob returns. |
 
 While holding, the LED goes red at the cancel time and then changes to green or yellow at 10 seconds, so you can see which action you will get before letting go. The action happens on release.
@@ -54,9 +54,9 @@ The configurator is keyboard-first: F6 / Shift+F6 jump between sections, Tab mov
 
 ### When the hub accepts changes
 
-Changes are only accepted in config mode. The configurator can switch the hub into config mode only when no fob is bound yet or the bound fob is in range. Otherwise someone has to tap the switch once and then hold it for 10 seconds. Config mode ends on "Finish and disconnect", with the same tap-and-hold gesture, or after 10 minutes without any commands from the configurator.
+Changes are only accepted in config mode. The configurator can switch the hub into config mode only when no fob is bound yet or the bound fob is in range. Otherwise someone has to hold the switch for 10 seconds. Config mode ends on "Finish and disconnect", with another 10 second hold, or after 10 minutes without any commands from the configurator.
 
-The configurator's first section also has a **Restart hub** button (same as 2 taps then a 10 second hold). The page reconnects to the hub by itself after the restart.
+The configurator's first section also has a **Restart hub** button (same as a tap then a 10 second hold). The page reconnects to the hub by itself after the restart.
 
 Binding a different fob keeps the passwords only if the current fob is nearby. Binding without it (lost fob) erases every password first.
 

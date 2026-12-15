@@ -79,11 +79,11 @@
   <section id="secConnect" tabindex="-1" aria-labelledby="hConnect">
     <h2 id="hConnect">1. Connect</h2>
     <p class="hint">Plug in the hub, then press Connect and pick its serial port. If the fob is not close by,
-      tap the switch once, then hold it for 10 seconds (LED turns steady green) to allow changes.</p>
+      hold the switch for 10 seconds (LED turns steady green) to allow changes.</p>
     <div class="row">
       <button id="connectBtn" class="primary" autofocus>Connect to hub</button>
       <button id="disconnectBtn" disabled>Finish and disconnect</button>
-      <button id="restartBtn" disabled title="Same as 2 taps then a 10 second hold">Restart hub</button>
+      <button id="restartBtn" disabled title="Same as a tap then a 10 second hold">Restart hub</button>
       <span class="status" id="connStatus">Not connected</span>
       <span class="pill" id="modePill">Locked</span>
     </div>
@@ -252,8 +252,8 @@ function logMsg(msg) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 const FRIENDLY = {
-  "ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S": "Fob is not close enough. Bring it near the hub, or tap the switch once then hold it for 10 seconds.",
-  "ERR:NOT_IN_CONFIG_MODE": "The hub is not in config mode. Bring the fob close and reconnect, or tap once then hold the switch 10 seconds.",
+  "ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S": "Fob is not close enough. Bring it near the hub, or hold the switch for 10 seconds.",
+  "ERR:NOT_IN_CONFIG_MODE": "The hub is not in config mode. Bring the fob close and reconnect, or hold the switch 10 seconds.",
   "STATUS:RESTARTING:USB": "Hub is restarting. It will reconnect by itself in a few seconds.",
   "STATUS:RESTARTING:SWITCH": "Hub is restarting from the switch. It will reconnect by itself in a few seconds.",
   "ERR:BIND_FOB_FIRST": "Bind a fob before saving passwords.",

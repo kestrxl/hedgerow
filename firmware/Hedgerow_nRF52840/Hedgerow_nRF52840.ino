@@ -17,9 +17,9 @@
  *
  * Switch gestures (work in or out of range):
  *   1-8 taps            type that slot (only when the fob is in range)
- *   hold                cancel, LED steady red, nothing is typed
- *   tap, then hold 10 s config mode, LED steady green until config is finished
- *   2 taps, then hold 10 s  restart the hub, LED steady yellow (use if the fob is not picked up again)
+ *   hold 2 s            cancel, LED steady red, nothing is typed
+ *   hold 10 s           config mode, LED steady green until config is finished
+ *   tap, then hold 10 s restart the hub, LED steady yellow (use if the fob is not picked up again)
  */
 
 #include <Arduino.h>
@@ -49,7 +49,7 @@ using namespace Adafruit_LittleFS_Namespace;
 // ---------------------------------------------------------------------------
 // Fixed timing
 // ---------------------------------------------------------------------------
-const uint32_t ACTION_HOLD_MS      = 10000;    // tap(s) + hold this long = config / restart
+const uint32_t ACTION_HOLD_MS      = 10000;    // hold this long = config, tap + hold = restart
 const uint32_t CONFIG_TIMEOUT_MS   = 600000;   // config mode ends after 10 min without serial commands
 const uint32_t FOB_REPORT_MS       = 500;      // live fob signal report rate in config mode
 const int      RSSI_HYSTERESIS     = 6;        // dB below threshold allowed once already in range
@@ -450,8 +450,8 @@ void restartHub(const char* why) {
 // Waits for the switch to be released. priorTaps = taps already made in this sequence.
 //   short press                      -> PRESS_TAP
 //   held past cancelHoldMs           -> PRESS_CANCEL  (steady cancel colour)
-//   1 prior tap, held ACTION_HOLD_MS -> PRESS_CONFIG  (steady green)
-//   2 prior taps, held ACTION_HOLD_MS-> PRESS_RESTART (steady yellow)
+//   no prior taps, held ACTION_HOLD_MS -> PRESS_CONFIG  (steady green)
+//   1 prior tap, held ACTION_HOLD_MS   -> PRESS_RESTART (steady yellow)
 // The action colour shows as soon as the hold is long enough; the action happens on release.
 PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
   uint32_t pressStart = millis();
@@ -459,16 +459,16 @@ PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
 
   while (isPressed()) {
     uint32_t held = millis() - pressStart;
-    if (held >= ACTION_HOLD_MS && priorTaps == 1)      setLed(CONFIG_COLOUR);
-    else if (held >= ACTION_HOLD_MS && priorTaps == 2) setLed(RESTART_COLOUR);
+    if (held >= ACTION_HOLD_MS && priorTaps == 0)      setLed(CONFIG_COLOUR);
+    else if (held >= ACTION_HOLD_MS && priorTaps == 1) setLed(RESTART_COLOUR);
     else if (held > cfg.cancelHoldMs)                  setLed(cfg.cancelColour);
     delay(10);
   }
 
   uint32_t held = millis() - pressStart;
   delay(cfg.debounceMs);
-  if (held >= ACTION_HOLD_MS && priorTaps == 1) return PRESS_CONFIG;
-  if (held >= ACTION_HOLD_MS && priorTaps == 2) return PRESS_RESTART;
+  if (held >= ACTION_HOLD_MS && priorTaps == 0) return PRESS_CONFIG;
+  if (held >= ACTION_HOLD_MS && priorTaps == 1) return PRESS_RESTART;
   if (held > cfg.cancelHoldMs) {
     delay(400);                 // let the red be seen briefly after release
     return PRESS_CANCEL;
@@ -489,7 +489,7 @@ PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
 //   WIPE
 //   RESTART                        (allowed any time, restarts the hub)
 //
-// All changes need config mode. Config mode can be entered with tap + 10 s hold,
+// All changes need config mode. Config mode can be entered with a 10 s switch hold,
 // or from the computer only when no fob is bound yet or the bound fob is in range.
 // ---------------------------------------------------------------------------
 void sendConfig() {
