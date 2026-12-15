@@ -1,0 +1,605 @@
+cpp
+/*
+ * File: SecureSwitchHub.ino
+ * Firmware: Proximity-Gated Multi-Tap Password Switch (ESP32-S3 port of Shrub Hub Password Switch)
+ * Original Shrub Hub Firmware: Neil Squire Society / Makers Making Change (GPL-3.0)
+ * License: GNU General Public License v3.0 or later (GPL-3.0)
+ */
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <BLEDevice.h>
+#include <BLEScan.h>
+#include <BLEAdvertisedDevice.h>
+#include <Adafruit_NeoPixel.h>
+#include "USB.h"
+#include "USBHIDKeyboard.h"
+
+// --- Hardware Pins (Adafruit QT Py ESP32-S3 / Seeed XIAO ESP32S3) ---
+#define SWITCH_PIN A0           // Connect switch between A0 and GND
+#define NEOPIXEL_PIN PIN_NEOPIXEL
+#define NEOPIXEL_PWR NEOPIXEL_POWER
+
+#define MAX_SLOTS 8
+
+Preferences prefs;
+USBHIDKeyboard Keyboard;
+Adafruit_NeoPixel pixel(1, NEOPIXEL_PIN, NEO_GRB + NEO_KHZ800);
+
+// --- Configurable Settings (Saved in NVS) ---
+String boundMac = "";
+int rssiThreshold = -62;             // ~3-5 ft desk zone
+unsigned long debounceMs = 50;       // DEBOUNCE_TIME
+unsigned long tapGapMs = 400;        // tapGap (0.4s)
+unsigned long cancelHoldMs = 2000;   // cancelHoldTime (2.0s)
+unsigned long configHoldMs = 10000;  // 10s hold enters Config/Recovery Mode
+unsigned long typeDelayMs = 80;      // typeDelay (0.08s per char)
+unsigned long autoLockDelayMs = 8000;// Grace delay before locking OS
+unsigned long flashSpeedMs = 150;    // flashSpeed (0.15s)
+
+bool ledOnWhenIdle = false;
+uint32_t idleColour = 0x0A0A0A;      // DIM_WHITE
+uint32_t cancelColour = 0x500000;    // RED
+uint32_t outOfRangeColour = 0x280A00;// Subtle dim amber when locked/away (0 = off)
+uint8_t osType = 0;                  // 0 = Windows (Win+L), 1 = macOS (Ctrl+Cmd+Q)
+
+uint32_t slotColours[MAX_SLOTS] = {
+  0x003C00, // 1: GREEN
+  0x000050, // 2: BLUE
+  0x3C3C00, // 3: YELLOW
+  0x320064, // 4: PURPLE
+  0x003C3C, // 5: TEAL
+  0x782800, // 6: ORANGE
+  0x500028, // 7: PINK
+  0x3C3C3C  // 8: WHITE
+};
+
+// --- Runtime State ---
+bool userInRange = false;
+bool pcAutoLocked = false;
+bool configMode = false;
+unsigned long lastSeenMs = 0;
+BLEScan* pBLEScan;
+
+void setLed(uint32_t hexColor) {
+  pixel.setPixelColor(0, hexColor);
+  pixel.show();
+}
+
+uint32_t getIdleLed() {
+  if (configMode) return 0x002266; // Blue in Config Mode
+  if (!userInRange) return outOfRangeColour;
+  return ledOnWhenIdle ? idleColour : 0x000000;
+}
+
+class MyAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice advertisedDevice) {
+    String devMac = advertisedDevice.getAddress().toString().c_str();
+    devMac.toUpperCase();
+
+    if (configMode) {
+      if (advertisedDevice.getRSSI() > -75) {
+        Serial.printf("SCAN:%s|%s|%d\n",
+                      devMac.c_str(),
+                      advertisedDevice.getName().c_str(),
+                      advertisedDevice.getRSSI());
+      }
+    } else if (boundMac.length() > 0 && devMac == boundMac) {
+      if (advertisedDevice.getRSSI() >= rssiThreshold) {
+        userInRange = true;
+        pcAutoLocked = false;
+        lastSeenMs = millis();
+      }
+    }
+  }
+};
+
+void loadSettings() {
+  prefs.begin("hub_cfg", true);
+  boundMac = prefs.getString("mac", "");
+  rssiThreshold = prefs.getInt("rssi", -62);
+  debounceMs = prefs.getULong("deb", 50);
+  tapGapMs = prefs.getULong("tgap", 400);
+  cancelHoldMs = prefs.getULong("chold", 2000);
+  typeDelayMs = prefs.getULong("tdelay", 80);
+  autoLockDelayMs = prefs.getULong("alock", 8000);
+  flashSpeedMs = prefs.getULong("flash", 150);
+  ledOnWhenIdle = prefs.getBool("idle_on", false);
+  idleColour = prefs.getUInt("c_idle", 0x0A0A0A);
+  cancelColour = prefs.getUInt("c_canc", 0x500000);
+  outOfRangeColour = prefs.getUInt("c_away", 0x280A00);
+  osType = prefs.getUChar("os", 0);
+
+  for (int i = 0; i < MAX_SLOTS; i++) {
+    String key = "scol_" + String(i);
+    slotColours[i] = prefs.getUInt(key.c_str(), slotColours[i]);
+  }
+  prefs.end();
+}
+
+void wipeAllCredentials() {
+  prefs.begin("hub_secrets", false);
+  prefs.clear(); // Permanently erases all 8 stored password/macro slots
+  prefs.end();
+  Serial.println("STATUS:ALL_PASSWORDS_WIPED");
+}
+
+void triggerOSLock() {
+  if (osType == 0) {
+    Keyboard.press(KEY_LEFT_GUI);
+    Keyboard.press('l');
+    delay(100);
+    Keyboard.releaseAll();
+  } else {
+    Keyboard.press(KEY_LEFT_CTRL);
+    Keyboard.press(KEY_LEFT_GUI);
+    Keyboard.press('q');
+    delay(100);
+    Keyboard.releaseAll();
+  }
+}
+
+// Parses and executes macro steps like: username{TAB}{WAIT:0.5}Password123{ENTER}
+void executeMacroSlot(int slotIndex) {
+  if (slotIndex < 0 || slotIndex >= MAX_SLOTS) return;
+
+  prefs.begin("hub_secrets", true);
+  String key = "slot_" + String(slotIndex);
+  String macro = prefs.getString(key.c_str(), "");
+  prefs.end();
+
+  if (macro.length() == 0) return;
+
+  int len = macro.length();
+  int i = 0;
+  while (i < len) {
+    if (macro[i] == '{') {
+      int closeIdx = macro.indexOf('}', i);
+      if (closeIdx != -1) {
+        String token = macro.substring(i + 1, closeIdx);
+        if (token.equalsIgnoreCase("ENTER")) {
+          Keyboard.write(KEY_RETURN);
+          delay(typeDelayMs);
+        } else if (token.equalsIgnoreCase("TAB")) {
+          Keyboard.write(KEY_TAB);
+          delay(typeDelayMs);
+        } else if (token.startsWith("WAIT:") || token.startsWith("wait:")) {
+          float secs = token.substring(5).toFloat();
+          if (secs > 0 && secs <= 10.0) {
+            delay((unsigned long)(secs * 1000));
+          }
+        }
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+    // Regular character typed with typeDelayMs cadence
+    Keyboard.write((uint8_t)macro[i]);
+    delay(typeDelayMs);
+    i++;
+  }
+  Keyboard.releaseAll();
+}
+
+bool isPressed() {
+  return digitalRead(SWITCH_PIN) == LOW;
+}
+
+bool debouncedPress() {
+  if (isPressed()) {
+    delay(debounceMs);
+    return isPressed();
+  }
+  return false;
+}
+
+// Mirrors your waitForRelease() with cancel flash + 10s Config Mode trigger
+// Returns: 0 = valid tap, 1 = cancelled, 2 = entered config mode
+int waitForRelease(uint32_t tapColor) {
+  unsigned long pressStart = millis();
+  setLed(tapColor);
+
+  while (isPressed()) {
+    unsigned long held = millis() - pressStart;
+    if (held >= configHoldMs) {
+      configMode = true;
+      Serial.println("STATUS:CONFIG_ACTIVE");
+      setLed(0x002266);
+      while (isPressed()) delay(10);
+      return 2;
+    } else if (held > cancelHoldMs) {
+      bool on = ((held / flashSpeedMs) % 2) == 0;
+      setLed(on ? cancelColour : 0x000000);
+    }
+    delay(10);
+  }
+
+  unsigned long held = millis() - pressStart;
+  delay(debounceMs); // Ignore release bounce
+  if (held > cancelHoldMs) {
+    setLed(getIdleLed());
+    return 1;
+  }
+  setLed(tapColor);
+  return 0;
+}
+
+void handleSerialCommands() {
+  if (!Serial.available()) return;
+  String cmd = Serial.readStringUntil('\n');
+  cmd.trim();
+
+  if (cmd == "ENTER_CONFIG") {
+    configMode = true;
+    Serial.println("STATUS:CONFIG_ACTIVE");
+  } 
+  else if (cmd == "EXIT_CONFIG") {
+    configMode = false;
+    Serial.println("STATUS:CONFIG_EXITED");
+  }
+  else if (cmd.startsWith("REBIND:")) {
+    String newMac = cmd.substring(7);
+    newMac.toUpperCase();
+    // Wipe all stored passwords unless the currently bound fob is right next to the hub
+    if (!userInRange || newMac != boundMac) {
+      wipeAllCredentials();
+    }
+    prefs.begin("hub_cfg", false);
+    prefs.putString("mac", newMac);
+    prefs.end();
+    boundMac = newMac;
+    Serial.println("STATUS:FOB_BOUND");
+  }
+  else if (cmd.startsWith("SETSLOT:")) {
+    // Format: SETSLOT:<0-7>:<hexColor>:<macroString>
+    if (!configMode || boundMac.length() == 0) {
+      Serial.println("ERR:BIND_FOB_FIRST");
+      return;
+    }
+    int firstColon = cmd.indexOf(':');
+    int secondColon = cmd.indexOf(':', firstColon + 1);
+    int thirdColon = cmd.indexOf(':', secondColon + 1);
+
+    int slot = cmd.substring(firstColon + 1, secondColon).toInt();
+    uint32_t col = strtol(cmd.substring(secondColon + 1, thirdColon).c_str(), NULL, 0);
+    String macro = cmd.substring(thirdColon + 1);
+
+    if (slot >= 0 && slot < MAX_SLOTS) {
+      prefs.begin("hub_cfg", false);
+      prefs.putUInt(("scol_" + String(slot)).c_str(), col);
+      prefs.end();
+      slotColours[slot] = col;
+
+      prefs.begin("hub_secrets", false);
+      if (macro.length() > 0) {
+        prefs.putString(("slot_" + String(slot)).c_str(), macro);
+      } else {
+        prefs.remove(("slot_" + String(slot)).c_str());
+      }
+      prefs.end();
+      Serial.printf("STATUS:SLOT_%d_SAVED\n", slot + 1);
+    }
+  }
+  else if (cmd.startsWith("SETCFG:")) {
+    // Format: SETCFG:rssi,deb,tgap,chold,tdelay,alock,flash,idleOn,cIdle,cCanc,cAway,os
+    String vals = cmd.substring(7);
+    long p[12];
+    int lastPos = 0;
+    for (int i = 0; i < 11; i++) {
+      int comma = vals.indexOf(',', lastPos);
+      p[i] = strtol(vals.substring(lastPos, comma).c_str(), NULL, 0);
+      lastPos = comma + 1;
+    }
+    p[11] = vals.substring(lastPos).toInt();
+
+    prefs.begin("hub_cfg", false);
+    prefs.putInt("rssi", p[0]);
+    prefs.putULong("deb", p[1]);
+    prefs.putULong("tgap", p[2]);
+    prefs.putULong("chold", p[3]);
+    prefs.putULong("tdelay", p[4]);
+    prefs.putULong("alock", p[5]);
+    prefs.putULong("flash", p[6]);
+    prefs.putBool("idle_on", p[7] == 1);
+    prefs.putUInt("c_idle", p[8]);
+    prefs.putUInt("c_canc", p[9]);
+    prefs.putUInt("c_away", p[10]);
+    prefs.putUChar("os", p[11]);
+    prefs.end();
+    loadSettings();
+    Serial.println("STATUS:SETTINGS_SAVED");
+  }
+}
+
+void setup() {
+  pinMode(SWITCH_PIN, INPUT_PULLUP);
+  #ifdef NEOPIXEL_PWR
+    pinMode(NEOPIXEL_PWR, OUTPUT);
+    digitalWrite(NEOPIXEL_PWR, HIGH);
+  #endif
+
+  Serial.begin(115200);
+  loadSettings();
+
+  pixel.begin();
+  pixel.setBrightness(255); // Brightness handled directly via RGB values
+  setLed(getIdleLed());
+
+  Keyboard.begin();
+  USB.begin();
+
+  BLEDevice::init("");
+  pBLEScan = BLEDevice::getScan();
+Use code with caution.
+pBLEScan->setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks(), true);
+pBLEScan->setActiveScan(true);
+pBLEScan->setInterval(100);
+pBLEScan->setWindow(99);
+}
+void loop() {
+handleSerialCommands();
+// Quick non-blocking BLE scan slice (150ms) so multi-tap responsiveness stays snappy
+pBLEScan->start(0.15, false);
+pBLEScan->clearResults();
+// Check if user moved out of range
+if (!configMode && userInRange && (millis() - lastSeenMs > autoLockDelayMs)) {
+userInRange = false;
+if (!pcAutoLocked && boundMac.length() > 0) {
+triggerOSLock();
+pcAutoLocked = true;
+}
+}
+setLed(getIdleLed());
+// Multi-tap counting loop (mirrors your code.py)
+if (debouncedPress()) {
+// Allow 10s hold for Config Mode even when out of range, but block typing when away
+if (!userInRange && !configMode) {
+waitForRelease(outOfRangeColour);
+return;
+}
+int taps = 1;
+uint32_t tapCol = (taps <= MAX_SLOTS) ? slotColours[taps - 1] : 0x000000;
+int res = waitForRelease(tapCol);
+unsigned long lastRelease = millis();
+while (res == 0 && !configMode && (millis() - lastRelease < tapGapMs)) {
+if (debouncedPress()) {
+taps++;
+tapCol = (taps <= MAX_SLOTS) ? slotColours[taps - 1] : 0x000000;
+res = waitForRelease(tapCol);
+lastRelease = millis();
+}
+delay(10);
+}
+if (res == 0 && !configMode && userInRange && taps <= MAX_SLOTS) {
+executeMacroSlot(taps - 1);
+}
+setLed(getIdleLed());
+}
+}
+---
+
+### 2. Upgraded WebSerial Configurator (`configurator.html`)
+This offline HTML tool lets the user configure all **8 tap slots**, choose from your **18 Shrub Hub color presets** (or pick any custom RGB color), insert `{ENTER}`, `{TAB}`, and `{WAIT:0.5}` tokens with one click, adjust all timing variables, and rebind a lost fob with automatic credential wiping.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Shrub Hub Secure Multi-Tap Configurator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 1.25rem; margin-bottom: 1.5rem; background: #fafafa; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .slot-row { display: grid; grid-template-columns: 70px 150px 1fr auto; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
+    label { display: block; font-weight: 600; font-size: 0.9rem; margin-top: 0.5rem; }
+    input, select, button { padding: 0.45rem; font-size: 0.95rem; border: 1px solid #bbb; border-radius: 4px; }
+    button { cursor: pointer; background: #005fcc; color: white; border: none; font-weight: 600; }
+    button:hover { background: #004999; }
+    button.danger { background: #b00020; }
+    button.secondary { background: #444; font-size: 0.85rem; padding: 0.35rem 0.6rem; }
+    #log { background: #111; color: #00ff66; padding: 0.75rem; font-family: monospace; height: 130px; overflow-y: auto; border-radius: 4px; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <h1>Shrub Hub Secure Multi-Tap Configurator</h1>
+  <p>Hold your switch for <strong>10 seconds</strong> (LED turns blue) and click Connect below.</p>
+  <button id="connectBtn">1. Connect to Hub (USB)</button>
+
+  <div class="card">
+    <h2>2. Pair / Rebind Bluetooth Fob</h2>
+    <p><small><strong>Security Safeguard:</strong> Binding a new fob without the original fob present permanently wipes all 8 stored password slots.</small></p>
+    <select id="bleList" style="width: 65%;"><option value="">-- Scanning for nearby BLE fobs --</option></select>
+    <button class="danger" onclick="bindFob()">Bind Fob (Wipes Old Passwords)</button>
+  </div>
+
+  <div class="card">
+    <h2>3. Multi-Tap Passwords & Macros (1 to 8 Taps)</h2>
+    <p><small>Write-only vault: Passwords can be saved here, but never read back from the hub.<br>
+    Supported tokens: <code>{ENTER}</code>, <code>{TAB}</code>, <code>{WAIT:0.5}</code> (e.g., <code>username{TAB}{WAIT:0.5}Password123{ENTER}</code>)</small></p>
+    <div id="slotsContainer"></div>
+  </div>
+
+  <div class="card">
+    <h2>4. Timing, Proximity & LED Settings</h2>
+    <div class="grid">
+      <div>
+        <label>Tap Gap Window (ms):</label>
+        <input type="number" id="tapGap" value="400">
+        <label>Hold-to-Cancel Time (ms):</label>
+        <input type="number" id="cancelHold" value="2000">
+        <label>Typing Delay per Character (ms):</label>
+        <input type="number" id="typeDelay" value="80">
+        <label>Switch Debounce / Tremor Filter (ms):</label>
+        <input type="number" id="debounce" value="50">
+      </div>
+      <div>
+        <label>Proximity Cutoff (RSSI dBm, -55=3ft, -65=6ft):</label>
+        <input type="number" id="rssi" value="-62">
+        <label>Auto-Lock Delay When Away (ms):</label>
+        <input type="number" id="autoLock" value="8000">
+        <label>Cancel Flash Speed (ms):</label>
+        <input type="number" id="flashSpeed" value="150">
+        <label>OS Auto-Lock Shortcut:</label>
+        <select id="osType">
+          <option value="0">Windows (Win + L)</option>
+          <option value="1">macOS (Ctrl + Cmd + Q)</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid" style="margin-top: 0.5rem;">
+      <div>
+        <label><input type="checkbox" id="idleOn"> Keep LED dimly lit when idle & in range</label>
+        <label>Idle Colour (when enabled):</label>
+        <select id="idleColour"></select>
+      </div>
+      <div>
+        <label>Cancel Hold Flash Colour:</label>
+        <select id="cancelColour"></select>
+        <label>Out-of-Range / Locked Indicator Colour:</label>
+        <select id="awayColour"></select>
+      </div>
+    </div><br>
+    <button onclick="saveSettings()">Save Timing & LED Settings</button>
+  </div>
+
+  <div id="log"></div>
+
+  <script>
+    // Your exact Shrub Hub colour palette converted to hex
+    const COLOURS = {
+      "OFF":        "0x000000",
+      "GREEN":      "0x003C00",
+      "BLUE":       "0x000050",
+      "YELLOW":     "0x3C3C00",
+      "PURPLE":     "0x320064",
+      "TEAL":       "0x003C3C",
+      "ORANGE":     "0x782800",
+      "PINK":       "0x500028",
+      "WHITE":      "0x3C3C3C",
+      "RED":        "0x500000",
+      "AMBER":      "0x643C00",
+      "LIME":       "0x285000",
+      "MINT":       "0x00501E",
+      "CYAN":       "0x005050",
+      "SKY":        "0x002864",
+      "INDIGO":     "0x190064",
+      "MAGENTA":    "0x500050",
+      "WARM_WHITE": "0x463219",
+      "DIM_WHITE":  "0x0A0A0A"
+    };
+
+    const defaultSlotCols = ["GREEN", "BLUE", "YELLOW", "PURPLE", "TEAL", "ORANGE", "PINK", "WHITE"];
+    let port, writer;
+    const seenMacs = new Set();
+
+    function populateSelect(selectEl, selectedName) {
+      for (const [name, hex] of Object.entries(COLOURS)) {
+        const opt = document.createElement('option');
+        opt.value = hex;
+        opt.textContent = name;
+        if (name === selectedName) opt.selected = true;
+        selectEl.appendChild(opt);
+      }
+    }
+
+    // Build 8 Tap Slot rows
+    const container = document.getElementById('slotsContainer');
+    for (let i = 0; i < 8; i++) {
+      const row = document.createElement('div');
+      row.className = 'slot-row';
+      row.innerHTML = `
+        <strong>${i + 1} Tap${i > 0 ? 's' : ''}:</strong>
+        <select id="scol_${i}"></select>
+        <input type="password" id="spwd_${i}" placeholder="Macro e.g. Password123{ENTER}">
+        <button onclick="saveSlot(${i})">Save</button>
+      `;
+      container.appendChild(row);
+      populateSelect(document.getElementById(`scol_${i}`), defaultSlotCols[i]);
+    }
+
+    populateSelect(document.getElementById('idleColour'), 'DIM_WHITE');
+    populateSelect(document.getElementById('cancelColour'), 'RED');
+    populateSelect(document.getElementById('awayColour'), 'AMBER');
+
+    function logMsg(msg) {
+      const log = document.getElementById('log');
+      log.innerHTML += msg + '<br>';
+      log.scrollTop = log.scrollHeight;
+    }
+
+    document.getElementById('connectBtn').addEventListener('click', async () => {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      await sendCmd('ENTER_CONFIG');
+      readLoop();
+    });
+
+    async function sendCmd(text) {
+      if (!writer) return alert('Connect to the hub first.');
+      await writer.write(new TextEncoder().encode(text + '\n'));
+      logMsg('> ' + text.replace(/(SETSLOT:\d+:0x[0-9A-Fa-f]+:).*/, '$1********'));
+    }
+
+    async function readLoop() {
+      const reader = port.readable.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value);
+        let lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (let line of lines) {
+          line = line.trim();
+          if (line.startsWith('SCAN:')) {
+            const [mac, name, rssi] = line.substring(5).split('|');
+            if (!seenMacs.has(mac)) {
+              seenMacs.add(mac);
+              const opt = document.createElement('option');
+              opt.value = mac;
+              opt.textContent = `${name || 'Unnamed BLE'} (${mac}) [${rssi} dBm]`;
+              document.getElementById('bleList').appendChild(opt);
+            }
+          } else {
+            logMsg('< ' + line);
+          }
+        }
+      }
+    }
+
+    function bindFob() {
+      const mac = document.getElementById('bleList').value;
+      if (!mac) return alert('Select a Bluetooth fob first.');
+      sendCmd('REBIND:' + mac);
+    }
+
+    function saveSlot(idx) {
+      const col = document.getElementById(`scol_${idx}`).value;
+      const macro = document.getElementById(`spwd_${idx}`).value;
+      sendCmd(`SETSLOT:${idx}:${col}:${macro}`);
+      document.getElementById(`spwd_${idx}`).value = '';
+    }
+
+    function saveSettings() {
+      const payload = [
+        document.getElementById('rssi').value,
+        document.getElementById('debounce').value,
+        document.getElementById('tapGap').value,
+        document.getElementById('cancelHold').value,
+        document.getElementById('typeDelay').value,
+        document.getElementById('autoLock').value,
+        document.getElementById('flashSpeed').value,
+        document.getElementById('idleOn').checked ? 1 : 0,
+        document.getElementById('idleColour').value,
+        document.getElementById('cancelColour').value,
+        document.getElementById('awayColour').value,
+        document.getElementById('osType').value
+      ].join(',');
+      sendCmd('SETCFG:' + payload);
+    }
+  </script>
+</body>
+</html>
