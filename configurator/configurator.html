@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hedgerow Configurator</title>
+<!--
+  Hedgerow configurator. Works offline: open this file in Chrome or Edge (desktop).
+  Talks to the hub over USB serial (Web Serial). Makes no internet connections.
+  License: GPL-3.0-or-later
+-->
+<style>
+  :root {
+    --bg: #15171a; --panel: #1e2125; --panel2: #262a2f; --text: #e6e8eb; --muted: #a3a9b1;
+    --border: #3a3f46; --accent: #6cb4ff; --accent-text: #0b1420; --ok: #6fd08c; --warn: #f0c060;
+    --danger: #ff7b7b; --danger-bg: #5a1f24; --focus: #ffd36b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;
+           padding: .75rem 1.25rem; background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 1.25rem; margin: 0; }
+  main { max-width: 900px; margin: 0 auto; padding: 1rem 1.25rem 3rem; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  section:focus { outline: 2px dashed var(--focus); outline-offset: 3px; }
+  h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+  p.hint, .hint { color: var(--muted); font-size: .9rem; margin: .25rem 0 .75rem; }
+  label { font-weight: 600; font-size: .92rem; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border);
+                          border-radius: 5px; padding: .4rem .55rem; }
+  input[type=checkbox] { width: 1.1rem; height: 1.1rem; vertical-align: middle; accent-color: var(--accent); }
+  button { cursor: pointer; font-weight: 600; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.danger { background: var(--danger-bg); color: #ffd9d9; border-color: var(--danger); }
+  button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  .status { font-weight: 600; }
+  .pill { display: inline-block; padding: .05rem .55rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
+          border: 1px solid var(--border); background: var(--panel2); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.warn { color: var(--warn); border-color: var(--warn); }
+  .pill.bad { color: var(--danger); border-color: var(--danger); }
+  .swatch { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 1px solid var(--border); vertical-align: middle; }
+  /* slots */
+  .slot { display: grid; grid-template-columns: 5.2rem 4.6rem 1.5rem 9rem 1fr auto auto; gap: .5rem; align-items: center;
+          padding: .35rem 0; border-top: 1px solid var(--border); }
+  .slot:first-of-type { border-top: 0; }
+  .slot input[type=password] { width: 100%; }
+  /* meter */
+  .meter { position: relative; height: 1.4rem; background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+  .meter .fill { position: absolute; inset: 0 auto 0 0; background: var(--muted); width: 0; transition: width .3s; }
+  .meter .fill.in { background: var(--ok); }
+  .meter .mark { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--focus); }
+  select#bleList { width: 100%; min-height: 10rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: .4rem 1.5rem; }
+  .field { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .4rem; }
+  #log { background: #0d0f11; color: #b9f5c9; font: .85rem/1.4 ui-monospace, Consolas, monospace; height: 9rem; overflow-y: auto;
+         padding: .5rem .75rem; border-radius: 5px; border: 1px solid var(--border); white-space: pre-wrap; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  kbd { background: var(--panel2); border: 1px solid var(--border); border-radius: 3px; padding: 0 .3rem; font-size: .85em; }
+  @media (max-width: 720px) {
+    .slot { grid-template-columns: 4.5rem 4.3rem 1.5rem 1fr; }
+    .slot input[type=password] { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hedgerow Configurator</h1>
+  <div class="row">
+    <label><input type="checkbox" id="soundOn" checked> Sounds</label>
+    <span class="hint" style="margin:0">Keys: <kbd>F6</kbd> next section, <kbd>Enter</kbd> save, <kbd>Esc</kbd> clear / cancel</span>
+  </div>
+</header>
+
+<main>
+  <!-- 1. Connection -->
+  <section id="secConnect" tabindex="-1" aria-labelledby="hConnect">
+    <h2 id="hConnect">1. Connect</h2>
+    <p class="hint">Plug in the hub, then press Connect and pick its serial port. If the fob is not close by,
+      hold the switch for 10 seconds (LED turns blue) to allow changes.</p>
+    <div class="row">
+      <button id="connectBtn" class="primary" autofocus>Connect to hub</button>
+      <button id="disconnectBtn" disabled>Finish and disconnect</button>
+      <span class="status" id="connStatus">Not connected</span>
+      <span class="pill" id="modePill">Locked</span>
+    </div>
+  </section>
+
+  <!-- 2. Fob -->
+  <section id="secFob" tabindex="-1" aria-labelledby="hFob">
+    <h2 id="hFob">2. Bluetooth fob and distance</h2>
+    <p>Bound fob: <strong id="fobId">none</strong></p>
+
+    <div class="field">
+      <label for="fobMeter">Fob signal now: <span id="fobRssiText">no signal</span></label>
+      <div class="meter" id="fobMeter" role="meter" aria-valuemin="-100" aria-valuemax="-30" aria-valuenow="-100">
+        <div class="fill" id="fobFill"></div><div class="mark" id="fobMark" title="Unlock threshold"></div>
+      </div>
+      <p class="hint">Yellow mark is the unlock threshold. Sit where the user normally sits, wait a few seconds, then
+        press "Use current signal" to set the threshold a little below the live reading.</p>
+      <div class="row"><button id="useRssiBtn" disabled>Use current signal as threshold</button></div>
+    </div>
+
+    <div class="field" style="margin-top:1rem">
+      <label for="bleList">Nearby Bluetooth devices (strongest first)</label>
+      <select id="bleList" size="8" disabled></select>
+      <p class="hint">Hold the fob right next to the hub, it should rise to the top. Devices marked iBeacon are matched by their
+        beacon ID, which still works when a phone changes its Bluetooth address. Binding a different fob while the current fob
+        is NOT nearby wipes every stored password.</p>
+      <div class="row"><button id="bindBtn" class="danger" disabled>Bind selected fob</button></div>
+    </div>
+  </section>
+
+  <!-- 3. Slots -->
+  <section id="secSlots" tabindex="-1" aria-labelledby="hSlots">
+    <h2 id="hSlots">3. Passwords (1 to 8 taps)</h2>
+    <p class="hint">Write-only: the hub never sends passwords back. Type in a box and press <kbd>Enter</kbd> to save that slot.
+      Leaving the box empty and saving only changes the colour. Tokens: <code>{ENTER}</code> <code>{TAB}</code>
+      <code>{WAIT:0.5}</code>, for example <code>name{TAB}Password1{ENTER}</code>. Up to 127 characters, US keyboard characters only.</p>
+    <div id="slotsContainer"></div>
+  </section>
+
+  <!-- 4. Settings -->
+  <section id="secSettings" tabindex="-1" aria-labelledby="hSettings">
+    <h2 id="hSettings">4. Timing, lock and LED settings</h2>
+    <form id="settingsForm">
+      <div class="grid">
+        <div class="field"><label for="rssi">Unlock threshold (dBm, closer to 0 = must be nearer)</label>
+          <input type="number" id="rssi" min="-100" max="-30" value="-62"></div>
+        <div class="field"><label for="autoLock">Lock after fob gone for (seconds)</label>
+          <input type="number" id="autoLock" min="1" max="600" step="0.5" value="8"></div>
+        <div class="field"><label for="tapGap">Time between taps (ms)</label>
+          <input type="number" id="tapGap" min="150" max="3000" value="400"></div>
+        <div class="field"><label for="cancelHold">Hold to cancel (ms)</label>
+          <input type="number" id="cancelHold" min="500" max="9000" value="2000"></div>
+        <div class="field"><label for="debounce">Debounce / tremor filter (ms)</label>
+          <input type="number" id="debounce" min="5" max="500" value="50"></div>
+        <div class="field"><label for="typeDelay">Delay per typed character (ms)</label>
+          <input type="number" id="typeDelay" min="5" max="500" value="80"></div>
+        <div class="field"><label for="flashSpeed">Cancel flash speed (ms)</label>
+          <input type="number" id="flashSpeed" min="50" max="2000" value="150"></div>
+        <div class="field"><label for="osType">Lock shortcut</label>
+          <select id="osType">
+            <option value="0">Windows, Linux, ChromeOS (Win + L)</option>
+            <option value="1">macOS (Ctrl + Cmd + Q)</option>
+            <option value="2">None (phone or tablet)</option>
+          </select></div>
+        <div class="field"><label for="cancelColour">Cancel flash colour</label>
+          <span class="row"><select id="cancelColour"></select><span class="swatch" data-for="cancelColour"></span></span></div>
+        <div class="field"><label for="awayColour">Out of range colour</label>
+          <span class="row"><select id="awayColour"></select><span class="swatch" data-for="awayColour"></span></span></div>
+        <div class="field"><label for="idleColour">Idle colour (when in range)</label>
+          <span class="row"><select id="idleColour"></select><span class="swatch" data-for="idleColour"></span></span></div>
+        <div class="field" style="justify-content:center"><label><input type="checkbox" id="idleOn"> Keep LED lit when idle and in range</label></div>
+      </div>
+      <div class="row" style="margin-top:.5rem"><button type="submit" class="primary" id="saveSettingsBtn" disabled>Save settings</button></div>
+    </form>
+  </section>
+
+  <!-- 5. Wipe -->
+  <section id="secWipe" tabindex="-1" aria-labelledby="hWipe">
+    <h2 id="hWipe">5. Wipe</h2>
+    <p class="hint">Erases every stored password from the hub's memory. Settings and the bound fob are kept.</p>
+    <button id="wipeBtn" class="danger" disabled>Wipe all passwords</button>
+  </section>
+
+  <!-- 6. Log -->
+  <section id="secLog" tabindex="-1" aria-labelledby="hLog">
+    <h2 id="hLog">Messages</h2>
+    <div id="log" role="log" aria-live="polite" tabindex="0"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- colours
+const COLOURS = {
+  OFF: 0x000000, GREEN: 0x003C00, BLUE: 0x000050, YELLOW: 0x3C3C00, PURPLE: 0x320064, TEAL: 0x003C3C,
+  ORANGE: 0x782800, PINK: 0x500028, WHITE: 0x3C3C3C, RED: 0x500000, AMBER: 0x643C00, DIM_AMBER: 0x280A00,
+  LIME: 0x285000, MINT: 0x00501E, CYAN: 0x005050, SKY: 0x002864, INDIGO: 0x190064, MAGENTA: 0x500050,
+  WARM_WHITE: 0x463219, DIM_WHITE: 0x0A0A0A
+};
+const hex6 = n => "0x" + n.toString(16).toUpperCase().padStart(6, "0");
+// LED values are dim (hub brightness), so scale them up for the on-screen swatch
+function swatchCss(n) {
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255, m = Math.max(r, g, b);
+  if (!m) return "#000";
+  const k = 255 / m;
+  return `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+}
+function fillColourSelect(sel, value) {
+  sel.innerHTML = "";
+  for (const [name, v] of Object.entries(COLOURS)) {
+    const o = document.createElement("option");
+    o.value = hex6(v); o.textContent = name.replace("_", " ").toLowerCase();
+    sel.appendChild(o);
+  }
+  setColourSelect(sel, value);
+}
+function setColourSelect(sel, value) {
+  const h = hex6(value);
+  if (![...sel.options].some(o => o.value === h)) {
+    const o = document.createElement("option");
+    o.value = h; o.textContent = "custom " + h; sel.appendChild(o);
+  }
+  sel.value = h;
+  updateSwatch(sel);
+}
+function updateSwatch(sel) {
+  const sw = document.querySelector(`.swatch[data-for="${sel.id}"]`);
+  if (sw) sw.style.background = swatchCss(parseInt(sel.value, 16));
+}
+
+// ---------------------------------------------------------------- sound (optional, Web Audio, no files)
+const soundBox = document.getElementById("soundOn");
+soundBox.checked = localStorage.getItem("hedgerowSound") !== "off";
+soundBox.addEventListener("change", () => localStorage.setItem("hedgerowSound", soundBox.checked ? "on" : "off"));
+let audioCtx = null;
+function tone(freqs, dur = 0.09, gain = 0.06) {
+  if (!soundBox.checked) return;
+  try {
+    audioCtx = audioCtx || new AudioContext();
+    let t = audioCtx.currentTime;
+    for (const f of freqs) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + dur + 0.02);
+      t += dur * 0.9;
+    }
+  } catch (e) { /* sound is optional */ }
+}
+const sOk = () => tone([660, 880]);
+const sErr = () => tone([330, 220], 0.14);
+const sInfo = () => tone([740], 0.07, 0.04);
+
+// ---------------------------------------------------------------- log
+const logEl = document.getElementById("log");
+function logMsg(msg) {
+  const line = document.createElement("div");
+  line.textContent = new Date().toLocaleTimeString() + "  " + msg;
+  logEl.appendChild(line);
+  while (logEl.childNodes.length > 300) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+const FRIENDLY = {
+  "ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S": "Fob is not close enough. Bring it near the hub, or hold the switch for 10 seconds.",
+  "ERR:NOT_IN_CONFIG_MODE": "The hub is not in config mode. Bring the fob close and reconnect, or hold the switch 10 seconds.",
+  "ERR:BIND_FOB_FIRST": "Bind a fob before saving passwords.",
+  "ERR:TOO_LONG_MAX_127": "That password is too long (127 characters max).",
+  "STATUS:ALL_PASSWORDS_WIPED": "All passwords wiped.",
+  "STATUS:FOB_BOUND:PASSWORDS_KEPT": "New fob bound. Passwords kept because the old fob was nearby.",
+  "STATUS:FOB_BOUND:PASSWORDS_WIPED": "New fob bound. Stored passwords were wiped.",
+  "STATUS:SETTINGS_SAVED": "Settings saved."
+};
+
+// ---------------------------------------------------------------- serial
+let port = null, writer = null, reader = null, connected = false, configActive = false;
+let writeChain = Promise.resolve();
+const enc = new TextEncoder();
+
+function send(text) {
+  if (!writer) return Promise.resolve();
+  const shown = text.startsWith("SETSLOT:") ? text.replace(/^(SETSLOT:\d+:[^:]*:).+$/, "$1••••••") : text;
+  logMsg("> " + shown);
+  writeChain = writeChain.then(() => writer.write(enc.encode(text + "\n"))).catch(e => logMsg("Write failed: " + e.message));
+  return writeChain;
+}
+
+async function connect() {
+  if (!("serial" in navigator)) { logMsg("This browser has no Web Serial. Use Chrome or Edge on a computer."); sErr(); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    await port.setSignals({ dataTerminalReady: true }).catch(() => {});
+  } catch (e) { if (e.name !== "NotFoundError") { logMsg("Could not open port: " + e.message); sErr(); } return; }
+  writer = port.writable.getWriter();
+  connected = true;
+  setConnected();
+  readLoop();
+  await send("HELLO");
+  await send("ENTER_CONFIG");
+}
+
+async function disconnect() {
+  if (!port) return;
+  try { if (configActive) await send("EXIT_CONFIG"); await writeChain; } catch (e) {}
+  try { reader && await reader.cancel(); } catch (e) {}
+  try { writer && writer.releaseLock(); } catch (e) {}
+  try { await port.close(); } catch (e) {}
+  port = writer = reader = null; connected = false; setConfigActive(false); setConnected();
+  logMsg("Disconnected."); sInfo();
+}
+
+async function readLoop() {
+  const dec = new TextDecoder();
+  let buf = "";
+  try {
+    while (port && port.readable) {
+      reader = port.readable.getReader();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, i).trim();
+            buf = buf.slice(i + 1);
+            if (line) handleLine(line);
+          }
+        }
+      } finally { reader.releaseLock(); }
+      if (!connected) break;
+    }
+  } catch (e) {
+    if (connected) { logMsg("Hub unplugged or port closed."); sErr(); connected = false; setConfigActive(false); setConnected(); }
+  }
+}
+
+// ---------------------------------------------------------------- incoming lines
+const devices = new Map();   // key -> {id, mac, ib, name, rssi, seen}
+let lastFobRssi = null;
+let slotFlags = "00000000";
+
+function handleLine(line) {
+  if (line.startsWith("SCAN:")) return onScan(line.slice(5));
+  if (line.startsWith("FOBRSSI:")) return onFobRssi(line.slice(8));
+  if (line.startsWith("CFG:")) return onCfg(line.slice(4));
+  if (line.startsWith("FOB:")) { const f = line.slice(4); document.getElementById("fobId").textContent = f === "NONE" ? "none" : f; return; }
+  if (line.startsWith("SLOTS:")) { slotFlags = line.slice(6); renderSlotFlags(); return; }
+  if (line.startsWith("SCOL:")) { const [, i, c] = line.split(":"); setColourSelect(document.getElementById("scol_" + i), parseInt(c, 16)); return; }
+  if (line.startsWith("HELLO:")) { const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
+
+  if (line.startsWith("STATUS:CONFIG_ACTIVE")) { setConfigActive(true); send("GETCFG"); sOk(); }
+  else if (line.startsWith("STATUS:CONFIG_EXITED")) { setConfigActive(false); sInfo(); }
+  else if (line.startsWith("ERR:")) sErr();
+  else if (line.startsWith("STATUS:")) sOk();
+  logMsg("< " + (FRIENDLY[line] || line));
+}
+
+function onScan(s) {
+  const [mac, ib, name, rssi] = s.split("|");
+  const id = ib ? ib : "MAC:" + mac;
+  devices.set(id, { id, mac, ib, name, rssi: +rssi, seen: Date.now() });
+}
+
+// Re-render the device list about once a second without stealing focus or selection
+const bleList = document.getElementById("bleList");
+setInterval(() => {
+  if (!configActive) return;
+  const now = Date.now();
+  for (const [k, d] of devices) if (now - d.seen > 15000) devices.delete(k);
+  const sorted = [...devices.values()].sort((a, b) => b.rssi - a.rssi);
+  const keep = bleList.value;
+  const opts = sorted.map(d => {
+    const label = `${d.rssi} dBm  ${d.name || "(no name)"}  ${d.ib ? "iBeacon " + d.ib.slice(3, 11) + "…" : d.mac}`;
+    return [d.id, label];
+  });
+  // update in place to keep keyboard position stable
+  bleList.length = 0;
+  for (const [v, t] of opts) { const o = new Option(t, v); bleList.add(o); }
+  if (keep && devices.has(keep)) bleList.value = keep;
+}, 1000);
+
+const meterMin = -100, meterMax = -30;
+const pct = v => Math.max(0, Math.min(100, (v - meterMin) / (meterMax - meterMin) * 100));
+function onFobRssi(s) {
+  const [r, inRange] = s.split("|").map(Number);
+  const fill = document.getElementById("fobFill");
+  lastFobRssi = r > -127 ? r : null;
+  document.getElementById("fobRssiText").textContent = lastFobRssi === null ? "no signal" :
+      `${r} dBm, ${inRange ? "in range" : "out of range"}`;
+  fill.style.width = (lastFobRssi === null ? 0 : pct(r)) + "%";
+  fill.classList.toggle("in", !!inRange);
+  document.getElementById("fobMeter").setAttribute("aria-valuenow", lastFobRssi ?? -100);
+  document.getElementById("useRssiBtn").disabled = !configActive || lastFobRssi === null;
+}
+function updateMark() { document.getElementById("fobMark").style.left = pct(+document.getElementById("rssi").value) + "%"; }
+document.getElementById("rssi").addEventListener("input", updateMark);
+
+function onCfg(s) {
+  const v = s.split(",");
+  const set = (id, val) => document.getElementById(id).value = val;
+  set("rssi", +v[0]); set("debounce", +v[1]); set("tapGap", +v[2]); set("cancelHold", +v[3]);
+  set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000); set("flashSpeed", +v[6]);
+  document.getElementById("idleOn").checked = v[7] === "1";
+  setColourSelect(document.getElementById("idleColour"), parseInt(v[8], 16));
+  setColourSelect(document.getElementById("cancelColour"), parseInt(v[9], 16));
+  setColourSelect(document.getElementById("awayColour"), parseInt(v[10], 16));
+  set("osType", v[11]);
+  updateMark();
+}
+
+// ---------------------------------------------------------------- UI state
+function setConnected() {
+  document.getElementById("connectBtn").disabled = connected;
+  document.getElementById("disconnectBtn").disabled = !connected;
+  if (!connected) document.getElementById("connStatus").textContent = "Not connected";
+  if (connected) sOk();
+}
+function setConfigActive(on) {
+  configActive = on;
+  const pill = document.getElementById("modePill");
+  pill.textContent = on ? "Config mode: changes allowed" : "Locked";
+  pill.className = "pill " + (on ? "ok" : "warn");
+  document.querySelectorAll("#secFob button, #secSlots button, #secSlots input, #secSlots select, #saveSettingsBtn, #wipeBtn, #bleList")
+    .forEach(el => el.disabled = !on);
+  document.getElementById("useRssiBtn").disabled = !on || lastFobRssi === null;
+  if (!on) { devices.clear(); bleList.length = 0; }
+}
+
+// ---------------------------------------------------------------- slots
+const container = document.getElementById("slotsContainer");
+const defaultSlotCols = [COLOURS.GREEN, COLOURS.BLUE, COLOURS.YELLOW, COLOURS.PURPLE, COLOURS.TEAL, COLOURS.ORANGE, COLOURS.PINK, COLOURS.WHITE];
+for (let i = 0; i < 8; i++) {
+  const f = document.createElement("form");
+  f.className = "slot";
+  f.innerHTML = `
+    <label for="spwd_${i}">${i + 1} tap${i ? "s" : ""}</label>
+    <span class="pill" id="sflag_${i}">empty</span>
+    <span class="swatch" data-for="scol_${i}"></span>
+    <select id="scol_${i}" aria-label="Colour for ${i + 1} taps" disabled></select>
+    <input type="password" id="spwd_${i}" maxlength="127" autocomplete="off" spellcheck="false"
+           placeholder="Type new password, Enter to save" disabled>
+    <button type="submit" disabled>Save</button>
+    <button type="button" class="danger" id="sclr_${i}" disabled>Clear</button>`;
+  container.appendChild(f);
+  fillColourSelect(document.getElementById(`scol_${i}`), defaultSlotCols[i]);
+  f.addEventListener("submit", ev => { ev.preventDefault(); saveSlot(i); });
+  armTwoStep(document.getElementById(`sclr_${i}`), "Press again to clear", () => send(`SETSLOT:${i}:${document.getElementById(`scol_${i}`).value}:`));
+}
+function renderSlotFlags() {
+  for (let i = 0; i < 8; i++) {
+    const p = document.getElementById("sflag_" + i), set = slotFlags[i] === "1";
+    p.textContent = set ? "saved" : "empty"; p.className = "pill " + (set ? "ok" : "");
+  }
+}
+function saveSlot(i) {
+  const pw = document.getElementById(`spwd_${i}`), col = document.getElementById(`scol_${i}`).value;
+  const text = pw.value;
+  if (/[^\x20-\x7E]/.test(text)) { logMsg(`Slot ${i + 1}: only plain US keyboard characters can be typed by the hub.`); sErr(); return; }
+  if (text === "") send(`SETCOL:${i}:${col}`);
+  else send(`SETSLOT:${i}:${col}:${text}`);
+  pw.value = "";
+}
+
+// Two-press confirm for destructive buttons (no pop-up dialogs). Esc or moving away cancels.
+let pendingConfirm = null;
+function armTwoStep(btn, armedText, action) {
+  const normal = btn.textContent;
+  const reset = () => { btn.textContent = normal; btn.dataset.armed = ""; if (pendingConfirm === reset) pendingConfirm = null; };
+  btn.addEventListener("click", () => {
+    if (btn.dataset.armed) { reset(); action(); return; }
+    if (pendingConfirm) pendingConfirm();
+    btn.dataset.armed = "1"; btn.textContent = armedText; pendingConfirm = reset; sInfo();
+  });
+  btn.addEventListener("blur", reset);
+}
+
+// ---------------------------------------------------------------- other actions
+fillColourSelect(document.getElementById("idleColour"), COLOURS.DIM_WHITE);
+fillColourSelect(document.getElementById("cancelColour"), COLOURS.RED);
+fillColourSelect(document.getElementById("awayColour"), COLOURS.DIM_AMBER);
+document.addEventListener("change", e => { if (e.target.tagName === "SELECT") updateSwatch(e.target); });
+updateMark();
+
+document.getElementById("connectBtn").addEventListener("click", connect);
+document.getElementById("disconnectBtn").addEventListener("click", disconnect);
+armTwoStep(document.getElementById("bindBtn"), "Press again to bind", () => {
+  if (!bleList.value) { logMsg("Pick a device in the list first."); sErr(); return; }
+  send("REBIND:" + bleList.value);
+});
+bleList.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("bindBtn").focus(); } });
+armTwoStep(document.getElementById("wipeBtn"), "Press again to wipe everything", () => send("WIPE"));
+document.getElementById("useRssiBtn").addEventListener("click", () => {
+  if (lastFobRssi === null) return;
+  document.getElementById("rssi").value = Math.max(-100, lastFobRssi - 4);
+  updateMark();
+  logMsg("Threshold set to " + (lastFobRssi - 4) + " dBm. Press Save settings to keep it.");
+  document.getElementById("saveSettingsBtn").focus(); sInfo();
+});
+document.getElementById("settingsForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  if (!configActive) return;
+  const g = id => document.getElementById(id).value;
+  const payload = [g("rssi"), g("debounce"), g("tapGap"), g("cancelHold"), g("typeDelay"),
+    Math.round(parseFloat(g("autoLock")) * 1000), g("flashSpeed"), document.getElementById("idleOn").checked ? 1 : 0,
+    g("idleColour"), g("cancelColour"), g("awayColour"), g("osType")].join(",");
+  send("SETCFG:" + payload);
+});
+
+// ---------------------------------------------------------------- keyboard: F6 sections, Esc
+const sections = [...document.querySelectorAll("main > section")];
+document.addEventListener("keydown", e => {
+  if (e.key === "F6") {
+    e.preventDefault();
+    const cur = sections.findIndex(s => s.contains(document.activeElement));
+    const next = (cur + (e.shiftKey ? -1 : 1) + sections.length) % sections.length;
+    const s = sections[cur < 0 ? 0 : next];
+    const first = s.querySelector("button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex='0']");
+    (first || s).focus();
+  } else if (e.key === "Escape") {
+    const a = document.activeElement;
+    if (pendingConfirm) { pendingConfirm(); sInfo(); }
+    else if (a && a.type === "password" && a.value) a.value = "";
+    else if (a && a !== document.body) a.blur();
+  }
+});
+
+window.addEventListener("beforeunload", () => { if (configActive && writer) writer.write(enc.encode("EXIT_CONFIG\n")).catch(() => {}); });
+setConfigActive(false);
+</script>
+</body>
+</html>
