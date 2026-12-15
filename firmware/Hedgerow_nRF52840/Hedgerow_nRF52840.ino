@@ -14,7 +14,12 @@
  *   - Switch presses are ignored unless the bound Bluetooth fob is close (RSSI gate).
  *   - When the fob leaves the zone, the hub sends the OS lock shortcut.
  *   - Passwords can be written from the configurator but never read back.
- *   - Hold 2 s to cancel a tap sequence. Hold 10 s for config / lost-fob recovery mode.
+ *
+ * Switch gestures (work in or out of range):
+ *   1-8 taps            type that slot (only when the fob is in range)
+ *   hold                cancel, LED steady red, nothing is typed
+ *   tap, then hold 10 s config mode, LED steady green until config is finished
+ *   2 taps, then hold 10 s  restart the hub, LED steady yellow (use if the fob is not picked up again)
  */
 
 #include <Arduino.h>
@@ -26,7 +31,7 @@
 
 using namespace Adafruit_LittleFS_Namespace;
 
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
 
 // ---------------------------------------------------------------------------
 // Hardware
@@ -44,7 +49,7 @@ using namespace Adafruit_LittleFS_Namespace;
 // ---------------------------------------------------------------------------
 // Fixed timing
 // ---------------------------------------------------------------------------
-const uint32_t CONFIG_HOLD_MS      = 10000;    // hold to enter config / recovery mode
+const uint32_t ACTION_HOLD_MS      = 10000;    // tap(s) + hold this long = config / restart
 const uint32_t CONFIG_TIMEOUT_MS   = 600000;   // config mode ends after 10 min without serial commands
 const uint32_t FOB_REPORT_MS       = 500;      // live fob signal report rate in config mode
 const int      RSSI_HYSTERESIS     = 6;        // dB below threshold allowed once already in range
@@ -61,19 +66,18 @@ Adafruit_USBD_HID usb_hid;
 // Persistent data
 // ---------------------------------------------------------------------------
 #define CFG_MAGIC   0x48524347UL  // "HRCG"
-#define CFG_VERSION 2
+#define CFG_VERSION 3
 
 struct HubConfig {
   uint32_t magic;
   uint16_t version;
-  char     fobId[FOB_ID_LEN];   // "MAC:AA:BB:CC:DD:EE:FF" or "IB:<uuid32hex>:<major>:<minor>", empty = unbound
+  char     fobId[FOB_ID_LEN];   // "MAC:<address>", "IB:<uuid32hex>:<major>:<minor>" or "NAME:<name>"; empty = unbound
   int32_t  rssiThreshold;       // dBm, closer = higher (less negative)
   uint32_t debounceMs;
   uint32_t tapGapMs;
   uint32_t cancelHoldMs;
   uint32_t typeDelayMs;
   uint32_t autoLockDelayMs;
-  uint32_t flashSpeedMs;
   uint8_t  ledOnWhenIdle;
   uint32_t idleColour;
   uint32_t cancelColour;
@@ -91,6 +95,9 @@ HubSecrets secrets;
 
 const char* CFG_FILE = "/hedgerow_cfg.bin";
 const char* SEC_FILE = "/hedgerow_sec.bin";
+
+// What a press ended as
+enum PressResult { PRESS_TAP, PRESS_CANCEL, PRESS_CONFIG, PRESS_RESTART };
 
 // ---------------------------------------------------------------------------
 // Runtime state (some written from the BLE callback, hence volatile)
@@ -125,7 +132,8 @@ uint8_t  seenNext = 0;
 // ---------------------------------------------------------------------------
 // LED (XIAO onboard RGB is common anode: LOW = on)
 // ---------------------------------------------------------------------------
-#define CONFIG_COLOUR 0x002266
+#define CONFIG_COLOUR  0x003C00   // steady green
+#define RESTART_COLOUR 0x3C3C00   // steady yellow
 
 void setLed(uint32_t c) {
   analogWrite(LED_RED,   255 - ((c >> 16) & 0xFF));
@@ -152,7 +160,6 @@ void setDefaultConfig() {
   cfg.cancelHoldMs = 2000;
   cfg.typeDelayMs = 80;
   cfg.autoLockDelayMs = 8000;
-  cfg.flashSpeedMs = 150;
   cfg.ledOnWhenIdle = 0;
   cfg.idleColour = 0x0A0A0A;
   cfg.cancelColour = 0x500000;
@@ -233,6 +240,15 @@ bool parseIBeacon(ble_gap_evt_adv_report_t* report, char* out) {
   return true;
 }
 
+// Advertised device name, compared ignoring case (for phones, whose address keeps changing)
+bool nameMatches(ble_gap_evt_adv_report_t* report, const char* want) {
+  char name[32] = "";
+  if (!Bluefruit.Scanner.parseReportByType(report, BLE_GAP_AD_TYPE_COMPLETE_LOCAL_NAME, (uint8_t*)name, sizeof(name) - 1)) {
+    Bluefruit.Scanner.parseReportByType(report, BLE_GAP_AD_TYPE_SHORT_LOCAL_NAME, (uint8_t*)name, sizeof(name) - 1);
+  }
+  return name[0] != '\0' && strcasecmp(name, want) == 0;
+}
+
 bool recentlyPrinted(const uint8_t* addr, uint32_t now) {
   for (int i = 0; i < SEEN_LEN; i++) {
     if (memcmp(seenAddr[i], addr, 6) == 0) {
@@ -257,7 +273,8 @@ void scanCallback(ble_gap_evt_adv_report_t* report) {
   // Proximity tracking always runs, including in config mode
   if (cfg.fobId[0] != '\0') {
     bool match = (strncmp(cfg.fobId, "MAC:", 4) == 0 && strcmp(cfg.fobId + 4, mac) == 0) ||
-                 (isIb && strcmp(cfg.fobId, ib) == 0);
+                 (isIb && strcmp(cfg.fobId, ib) == 0) ||
+                 (strncmp(cfg.fobId, "NAME:", 5) == 0 && nameMatches(report, cfg.fobId + 5));
     if (match) {
       int r = report->rssi;
       if (now - lastHeardMs > RSSI_RESET_GAP_MS) fobRssiAvg = r;
@@ -423,33 +440,40 @@ void exitConfigMode(const char* why) {
   Serial.printf("STATUS:CONFIG_EXITED:%s\n", why);
 }
 
-// Returns 0 = normal tap, 1 = cancelled (long hold), 2 = entered config mode
-int waitForRelease(uint32_t tapColour) {
+void restartHub(const char* why) {
+  Serial.printf("STATUS:RESTARTING:%s\n", why);
+  Serial.flush();
+  delay(200);
+  NVIC_SystemReset();
+}
+
+// Waits for the switch to be released. priorTaps = taps already made in this sequence.
+//   short press                      -> PRESS_TAP
+//   held past cancelHoldMs           -> PRESS_CANCEL  (steady cancel colour)
+//   1 prior tap, held ACTION_HOLD_MS -> PRESS_CONFIG  (steady green)
+//   2 prior taps, held ACTION_HOLD_MS-> PRESS_RESTART (steady yellow)
+// The action colour shows as soon as the hold is long enough; the action happens on release.
+PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
   uint32_t pressStart = millis();
   setLed(tapColour);
 
   while (isPressed()) {
     uint32_t held = millis() - pressStart;
-    if (held >= CONFIG_HOLD_MS) {
-      enterConfigMode("SWITCH_HOLD");
-      while (isPressed()) delay(10);
-      delay(cfg.debounceMs);
-      return 2;
-    } else if (held > cfg.cancelHoldMs) {
-      bool on = ((held / cfg.flashSpeedMs) % 2) == 0;
-      setLed(on ? cfg.cancelColour : 0x000000);
-    }
+    if (held >= ACTION_HOLD_MS && priorTaps == 1)      setLed(CONFIG_COLOUR);
+    else if (held >= ACTION_HOLD_MS && priorTaps == 2) setLed(RESTART_COLOUR);
+    else if (held > cfg.cancelHoldMs)                  setLed(cfg.cancelColour);
     delay(10);
   }
 
   uint32_t held = millis() - pressStart;
   delay(cfg.debounceMs);
+  if (held >= ACTION_HOLD_MS && priorTaps == 1) return PRESS_CONFIG;
+  if (held >= ACTION_HOLD_MS && priorTaps == 2) return PRESS_RESTART;
   if (held > cfg.cancelHoldMs) {
-    setLed(getIdleLed());
-    return 1;
+    delay(400);                 // let the red be seen briefly after release
+    return PRESS_CANCEL;
   }
-  setLed(tapColour);
-  return 0;
+  return PRESS_TAP;
 }
 
 // ---------------------------------------------------------------------------
@@ -461,16 +485,17 @@ int waitForRelease(uint32_t tapColour) {
 //   REBIND:<fobId>
 //   SETSLOT:<n>:<colour>:<macro>   (empty macro clears the slot)
 //   SETCOL:<n>:<colour>            (colour only, password untouched)
-//   SETCFG:<12 comma separated values>
+//   SETCFG:<11 comma separated values>
 //   WIPE
+//   RESTART                        (allowed any time, restarts the hub)
 //
-// All changes need config mode. Config mode can be entered by a 10 s switch hold,
+// All changes need config mode. Config mode can be entered with tap + 10 s hold,
 // or from the computer only when no fob is bound yet or the bound fob is in range.
 // ---------------------------------------------------------------------------
 void sendConfig() {
-  Serial.printf("CFG:%ld,%lu,%lu,%lu,%lu,%lu,%lu,%u,0x%06lX,0x%06lX,0x%06lX,%u\n",
+  Serial.printf("CFG:%ld,%lu,%lu,%lu,%lu,%lu,%u,0x%06lX,0x%06lX,0x%06lX,%u\n",
                 (long)cfg.rssiThreshold, cfg.debounceMs, cfg.tapGapMs, cfg.cancelHoldMs,
-                cfg.typeDelayMs, cfg.autoLockDelayMs, cfg.flashSpeedMs, cfg.ledOnWhenIdle,
+                cfg.typeDelayMs, cfg.autoLockDelayMs, cfg.ledOnWhenIdle,
                 cfg.idleColour, cfg.cancelColour, cfg.outOfRangeColour, cfg.osType);
   Serial.printf("FOB:%s\n", cfg.fobId[0] ? cfg.fobId : "NONE");
   char flags[MAX_SLOTS + 1];
@@ -504,6 +529,10 @@ void handleSerialCommands() {
     Serial.println("HELLO:HEDGEROW:" FW_VERSION);
     return;
   }
+  if (cmd == "RESTART") {
+    restartHub("USB");
+    return;
+  }
   if (cmd == "ENTER_CONFIG") {
     if (configMode) { Serial.println("STATUS:CONFIG_ACTIVE:ALREADY"); return; }
     if (cfg.fobId[0] == '\0' || userInRange) enterConfigMode("USB");
@@ -526,7 +555,7 @@ void handleSerialCommands() {
     String newId = cmd.substring(7);
     newId.toUpperCase();
     if (newId.length() == 0 || newId.length() >= FOB_ID_LEN ||
-        !(newId.startsWith("MAC:") || newId.startsWith("IB:"))) {
+        !(newId.startsWith("MAC:") || newId.startsWith("IB:") || (newId.startsWith("NAME:") && newId.length() > 5))) {
       Serial.println("ERR:BAD_FOB_ID");
       return;
     }
@@ -566,9 +595,9 @@ void handleSerialCommands() {
   }
   else if (cmd.startsWith("SETCFG:")) {
     String vals = cmd.substring(7);
-    long p[12];
+    long p[11];
     int count = 0, pos = 0;
-    while (count < 12) {
+    while (count < 11) {
       int comma = vals.indexOf(',', pos);
       String part = (comma < 0) ? vals.substring(pos) : vals.substring(pos, comma);
       part.trim();
@@ -577,20 +606,19 @@ void handleSerialCommands() {
       if (comma < 0) break;
       pos = comma + 1;
     }
-    if (count != 12) { Serial.println("ERR:SETCFG_NEEDS_12_VALUES"); return; }
+    if (count != 11) { Serial.println("ERR:SETCFG_NEEDS_11_VALUES"); return; }
 
     cfg.rssiThreshold    = clampL(p[0], -100, -30);
     cfg.debounceMs       = clampL(p[1], 5, 500);
     cfg.tapGapMs         = clampL(p[2], 150, 3000);
-    cfg.cancelHoldMs     = clampL(p[3], 500, CONFIG_HOLD_MS - 1000);
+    cfg.cancelHoldMs     = clampL(p[3], 500, ACTION_HOLD_MS - 1000);
     cfg.typeDelayMs      = clampL(p[4], 5, 500);
     cfg.autoLockDelayMs  = clampL(p[5], 1000, 600000);
-    cfg.flashSpeedMs     = clampL(p[6], 50, 2000);
-    cfg.ledOnWhenIdle    = (p[7] == 1);
-    cfg.idleColour       = p[8] & 0xFFFFFF;
-    cfg.cancelColour     = p[9] & 0xFFFFFF;
-    cfg.outOfRangeColour = p[10] & 0xFFFFFF;
-    cfg.osType           = clampL(p[11], 0, 2);
+    cfg.ledOnWhenIdle    = (p[6] == 1);
+    cfg.idleColour       = p[7] & 0xFFFFFF;
+    cfg.cancelColour     = p[8] & 0xFFFFFF;
+    cfg.outOfRangeColour = p[9] & 0xFFFFFF;
+    cfg.osType           = clampL(p[10], 0, 2);
     saveConfig();
     Serial.println("STATUS:SETTINGS_SAVED");
     sendConfig();
@@ -665,33 +693,33 @@ void loop() {
 
   if (!debouncedPress()) { delay(5); return; }
 
-  // In config mode a cancel-length hold (2-10 s) leaves config mode
-  if (configMode) {
-    if (waitForRelease(CONFIG_COLOUR) == 1) exitConfigMode("SWITCH_HOLD");
-    setLed(getIdleLed());
-    return;
-  }
-
-  // Out of range or unbound: presses do nothing (a 10 s hold still reaches config mode)
-  if (!userInRange) {
-    waitForRelease(cfg.outOfRangeColour);
-    setLed(getIdleLed());
-    return;
-  }
+  // Collect a tap sequence. Gestures work in or out of range so a lost fob or a
+  // missed beacon can always be recovered from the switch.
+  bool canType = userInRange && !configMode;
+  auto tapColour = [&](int n) -> uint32_t {
+    if (configMode) return CONFIG_COLOUR;
+    if (!canType) return cfg.outOfRangeColour;
+    return n <= MAX_SLOTS ? cfg.slotColours[n - 1] : 0x000000;
+  };
 
   int taps = 1;
-  int res = waitForRelease(cfg.slotColours[0]);
+  PressResult res = waitForRelease(tapColour(1), 0);
   uint32_t lastRelease = millis();
-  while (res == 0 && millis() - lastRelease < cfg.tapGapMs) {
+  while (res == PRESS_TAP && millis() - lastRelease < cfg.tapGapMs) {
     if (debouncedPress()) {
-      taps++;
-      res = waitForRelease(taps <= MAX_SLOTS ? cfg.slotColours[taps - 1] : 0x000000);
+      res = waitForRelease(tapColour(taps + 1), taps);
+      if (res == PRESS_TAP) taps++;
       lastRelease = millis();
     }
     delay(5);
   }
 
-  if (res == 0 && userInRange && taps <= MAX_SLOTS) {
+  if (res == PRESS_RESTART) {
+    restartHub("SWITCH");
+  } else if (res == PRESS_CONFIG) {
+    if (configMode) exitConfigMode("SWITCH");
+    else enterConfigMode("SWITCH");
+  } else if (res == PRESS_TAP && canType && userInRange && taps <= MAX_SLOTS) {
     executeMacroSlot(taps - 1);
     while (isPressed()) delay(10);   // if typing was cancelled by a press, wait for release
   }

@@ -79,10 +79,11 @@
   <section id="secConnect" tabindex="-1" aria-labelledby="hConnect">
     <h2 id="hConnect">1. Connect</h2>
     <p class="hint">Plug in the hub, then press Connect and pick its serial port. If the fob is not close by,
-      hold the switch for 10 seconds (LED turns blue) to allow changes.</p>
+      tap the switch once, then hold it for 10 seconds (LED turns steady green) to allow changes.</p>
     <div class="row">
       <button id="connectBtn" class="primary" autofocus>Connect to hub</button>
       <button id="disconnectBtn" disabled>Finish and disconnect</button>
+      <button id="restartBtn" disabled title="Same as 2 taps then a 10 second hold">Restart hub</button>
       <span class="status" id="connStatus">Not connected</span>
       <span class="pill" id="modePill">Locked</span>
     </div>
@@ -109,6 +110,11 @@
       <p class="hint">Hold the fob right next to the hub, it should rise to the top. Devices marked iBeacon are matched by their
         beacon ID, which still works when a phone changes its Bluetooth address. Binding a different fob while the current fob
         is NOT nearby wipes every stored password.</p>
+      <fieldset class="row" style="border:0;padding:0;margin:0 0 .6rem">
+        <legend class="sr-only">Match the fob by</legend>
+        <label><input type="radio" name="matchBy" value="auto" checked> Match by beacon ID or address (beacon tags, Android)</label>
+        <label><input type="radio" name="matchBy" value="name"> Match by device name (iPhone)</label>
+      </fieldset>
       <div class="row"><button id="bindBtn" class="danger" disabled>Bind selected fob</button></div>
     </div>
   </section>
@@ -139,15 +145,13 @@
           <input type="number" id="debounce" min="5" max="500" value="50"></div>
         <div class="field"><label for="typeDelay">Delay per typed character (ms)</label>
           <input type="number" id="typeDelay" min="5" max="500" value="80"></div>
-        <div class="field"><label for="flashSpeed">Cancel flash speed (ms)</label>
-          <input type="number" id="flashSpeed" min="50" max="2000" value="150"></div>
         <div class="field"><label for="osType">Lock shortcut</label>
           <select id="osType">
             <option value="0">Windows, Linux, ChromeOS (Win + L)</option>
             <option value="1">macOS (Ctrl + Cmd + Q)</option>
             <option value="2">None (phone or tablet)</option>
           </select></div>
-        <div class="field"><label for="cancelColour">Cancel flash colour</label>
+        <div class="field"><label for="cancelColour">Cancel colour</label>
           <span class="row"><select id="cancelColour"></select><span class="swatch" data-for="cancelColour"></span></span></div>
         <div class="field"><label for="awayColour">Out of range colour</label>
           <span class="row"><select id="awayColour"></select><span class="swatch" data-for="awayColour"></span></span></div>
@@ -248,8 +252,10 @@ function logMsg(msg) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 const FRIENDLY = {
-  "ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S": "Fob is not close enough. Bring it near the hub, or hold the switch for 10 seconds.",
-  "ERR:NOT_IN_CONFIG_MODE": "The hub is not in config mode. Bring the fob close and reconnect, or hold the switch 10 seconds.",
+  "ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S": "Fob is not close enough. Bring it near the hub, or tap the switch once then hold it for 10 seconds.",
+  "ERR:NOT_IN_CONFIG_MODE": "The hub is not in config mode. Bring the fob close and reconnect, or tap once then hold the switch 10 seconds.",
+  "STATUS:RESTARTING:USB": "Hub is restarting. It will reconnect by itself in a few seconds.",
+  "STATUS:RESTARTING:SWITCH": "Hub is restarting from the switch. It will reconnect by itself in a few seconds.",
   "ERR:BIND_FOB_FIRST": "Bind a fob before saving passwords.",
   "ERR:TOO_LONG_MAX_127": "That password is too long (127 characters max).",
   "STATUS:ALL_PASSWORDS_WIPED": "All passwords wiped.",
@@ -261,6 +267,7 @@ const FRIENDLY = {
 // ---------------------------------------------------------------- serial
 let port = null, writer = null, reader = null, connected = false, configActive = false;
 let writeChain = Promise.resolve();
+let expectRestart = false, lastPortInfo = null;
 const enc = new TextEncoder();
 
 function send(text) {
@@ -278,6 +285,11 @@ async function connect() {
     await port.open({ baudRate: 115200 });
     await port.setSignals({ dataTerminalReady: true }).catch(() => {});
   } catch (e) { if (e.name !== "NotFoundError") { logMsg("Could not open port: " + e.message); sErr(); } return; }
+  await startSession();
+}
+
+async function startSession() {
+  lastPortInfo = port.getInfo ? port.getInfo() : null;
   writer = port.writable.getWriter();
   connected = true;
   setConnected();
@@ -292,7 +304,7 @@ async function disconnect() {
   try { reader && await reader.cancel(); } catch (e) {}
   try { writer && writer.releaseLock(); } catch (e) {}
   try { await port.close(); } catch (e) {}
-  port = writer = reader = null; connected = false; setConfigActive(false); setConnected();
+  port = writer = reader = null; lastPortInfo = null; connected = false; setConfigActive(false); setConnected();
   logMsg("Disconnected."); sInfo();
 }
 
@@ -318,9 +330,33 @@ async function readLoop() {
       if (!connected) break;
     }
   } catch (e) {
-    if (connected) { logMsg("Hub unplugged or port closed."); sErr(); connected = false; setConfigActive(false); setConnected(); }
+    if (connected) {
+      if (!expectRestart) { logMsg("Hub unplugged or port closed."); sErr(); }
+      connected = false; setConfigActive(false); setConnected();
+      try { writer && writer.releaseLock(); } catch (e2) {}
+      try { await port.close(); } catch (e2) {}
+      writer = reader = null;
+    }
   }
 }
+
+// After a restart (or replug) reopen the same hub automatically, no picker needed
+if ("serial" in navigator) navigator.serial.addEventListener("connect", async ev => {
+  if (connected) return;
+  const p = ev.target || ev.port;
+  const info = p.getInfo ? p.getInfo() : null;
+  if (lastPortInfo && info && (info.usbVendorId !== lastPortInfo.usbVendorId || info.usbProductId !== lastPortInfo.usbProductId)) return;
+  if (!lastPortInfo) return;
+  await new Promise(r => setTimeout(r, 800));
+  try {
+    port = p;
+    await port.open({ baudRate: 115200 });
+    await port.setSignals({ dataTerminalReady: true }).catch(() => {});
+    expectRestart = false;
+    logMsg("Hub reconnected.");
+    await startSession();
+  } catch (e) { logMsg("Could not reopen the hub: " + e.message + ". Press Connect."); }
+});
 
 // ---------------------------------------------------------------- incoming lines
 const devices = new Map();   // key -> {id, mac, ib, name, rssi, seen}
@@ -336,7 +372,8 @@ function handleLine(line) {
   if (line.startsWith("SCOL:")) { const [, i, c] = line.split(":"); setColourSelect(document.getElementById("scol_" + i), parseInt(c, 16)); return; }
   if (line.startsWith("HELLO:")) { const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
 
-  if (line.startsWith("STATUS:CONFIG_ACTIVE")) { setConfigActive(true); send("GETCFG"); sOk(); }
+  if (line.startsWith("STATUS:RESTARTING")) { expectRestart = true; sInfo(); }
+  else if (line.startsWith("STATUS:CONFIG_ACTIVE")) { setConfigActive(true); send("GETCFG"); sOk(); }
   else if (line.startsWith("STATUS:CONFIG_EXITED")) { setConfigActive(false); sInfo(); }
   else if (line.startsWith("ERR:")) sErr();
   else if (line.startsWith("STATUS:")) sOk();
@@ -346,7 +383,8 @@ function handleLine(line) {
 function onScan(s) {
   const [mac, ib, name, rssi] = s.split("|");
   const id = ib ? ib : "MAC:" + mac;
-  devices.set(id, { id, mac, ib, name, rssi: +rssi, seen: Date.now() });
+  const prev = devices.get(id);
+  devices.set(id, { id, mac, ib, name: name || (prev && prev.name) || "", rssi: +rssi, seen: Date.now() });
 }
 
 // Re-render the device list about once a second without stealing focus or selection
@@ -387,12 +425,12 @@ function onCfg(s) {
   const v = s.split(",");
   const set = (id, val) => document.getElementById(id).value = val;
   set("rssi", +v[0]); set("debounce", +v[1]); set("tapGap", +v[2]); set("cancelHold", +v[3]);
-  set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000); set("flashSpeed", +v[6]);
-  document.getElementById("idleOn").checked = v[7] === "1";
-  setColourSelect(document.getElementById("idleColour"), parseInt(v[8], 16));
-  setColourSelect(document.getElementById("cancelColour"), parseInt(v[9], 16));
-  setColourSelect(document.getElementById("awayColour"), parseInt(v[10], 16));
-  set("osType", v[11]);
+  set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000);
+  document.getElementById("idleOn").checked = v[6] === "1";
+  setColourSelect(document.getElementById("idleColour"), parseInt(v[7], 16));
+  setColourSelect(document.getElementById("cancelColour"), parseInt(v[8], 16));
+  setColourSelect(document.getElementById("awayColour"), parseInt(v[9], 16));
+  set("osType", v[10]);
   updateMark();
 }
 
@@ -400,6 +438,7 @@ function onCfg(s) {
 function setConnected() {
   document.getElementById("connectBtn").disabled = connected;
   document.getElementById("disconnectBtn").disabled = !connected;
+  document.getElementById("restartBtn").disabled = !connected;
   if (!connected) document.getElementById("connStatus").textContent = "Not connected";
   if (connected) sOk();
 }
@@ -408,7 +447,7 @@ function setConfigActive(on) {
   const pill = document.getElementById("modePill");
   pill.textContent = on ? "Config mode: changes allowed" : "Locked";
   pill.className = "pill " + (on ? "ok" : "warn");
-  document.querySelectorAll("#secFob button, #secSlots button, #secSlots input, #secSlots select, #saveSettingsBtn, #wipeBtn, #bleList")
+  document.querySelectorAll("#secFob button, #secFob input[type=radio], #secSlots button, #secSlots input, #secSlots select, #saveSettingsBtn, #wipeBtn, #bleList")
     .forEach(el => el.disabled = !on);
   document.getElementById("useRssiBtn").disabled = !on || lastFobRssi === null;
   if (!on) { devices.clear(); bleList.length = 0; }
@@ -471,9 +510,14 @@ updateMark();
 
 document.getElementById("connectBtn").addEventListener("click", connect);
 document.getElementById("disconnectBtn").addEventListener("click", disconnect);
+document.getElementById("restartBtn").addEventListener("click", () => send("RESTART"));
 armTwoStep(document.getElementById("bindBtn"), "Press again to bind", () => {
   if (!bleList.value) { logMsg("Pick a device in the list first."); sErr(); return; }
-  send("REBIND:" + bleList.value);
+  const d = devices.get(bleList.value);
+  if (document.querySelector('input[name="matchBy"]:checked').value === "name") {
+    if (!d || !d.name) { logMsg("That device is not sending a name. Set a name in the phone's beacon app first."); sErr(); return; }
+    send("REBIND:NAME:" + d.name.trim());
+  } else send("REBIND:" + bleList.value);
 });
 bleList.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("bindBtn").focus(); } });
 armTwoStep(document.getElementById("wipeBtn"), "Press again to wipe everything", () => send("WIPE"));
@@ -489,7 +533,7 @@ document.getElementById("settingsForm").addEventListener("submit", ev => {
   if (!configActive) return;
   const g = id => document.getElementById(id).value;
   const payload = [g("rssi"), g("debounce"), g("tapGap"), g("cancelHold"), g("typeDelay"),
-    Math.round(parseFloat(g("autoLock")) * 1000), g("flashSpeed"), document.getElementById("idleOn").checked ? 1 : 0,
+    Math.round(parseFloat(g("autoLock")) * 1000), document.getElementById("idleOn").checked ? 1 : 0,
     g("idleColour"), g("cancelColour"), g("awayColour"), g("osType")].join(",");
   send("SETCFG:" + payload);
 });

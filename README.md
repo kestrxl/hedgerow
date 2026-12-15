@@ -16,7 +16,6 @@ Target board: **Seeed Studio XIAO nRF52840** (plain or Sense), the same board us
 | `firmware/Hedgerow_nRF52840/Hedgerow_nRF52840.ino` | Firmware for the XIAO nRF52840 |
 | `configurator/configurator.html` | Offline setup page (Chrome or Edge on a computer, uses Web Serial) |
 | `docs/parts-list.md` | Prototyping parts and Canadian suppliers |
-| `legacy/SecureSwitchHub_ESP32S3.ino` | Earlier ESP32-S3 draft, unmaintained and untested, kept for reference |
 
 ## Using it
 
@@ -24,10 +23,12 @@ Target board: **Seeed Studio XIAO nRF52840** (plain or Sense), the same board us
 | :--- | :--- |
 | Tap 1 to 8 times | Types that slot. The LED shows each slot's colour as you tap. |
 | Press while typing | Stops typing. |
-| Hold 2 s | Cancels the tap sequence (LED flashes the cancel colour). |
-| Hold 10 s | Config / lost-fob recovery mode (LED blue). |
-| Hold 2 to 10 s while in config mode | Leaves config mode. |
+| Hold (2 s, adjustable) | Cancels, nothing is typed. LED steady red. |
+| Tap, then hold 10 s | Config mode. LED turns steady green and stays green until config is finished. Same gesture again leaves config mode. Works without the fob (lost-fob recovery). |
+| 2 taps, then hold 10 s | Restarts the hub. LED turns steady yellow, then the hub restarts and looks for the fob again. |
 | Fob moves away | After the lock delay, sends Win+L (Windows, Linux, ChromeOS) or Ctrl+Cmd+Q (macOS). Presses are ignored until the fob returns. |
+
+While holding, the LED goes red at the cancel time and then changes to green or yellow at 10 seconds, so you can see which action you will get before letting go. The action happens on release.
 
 If the computer is asleep, a tap wakes it before typing.
 
@@ -40,7 +41,10 @@ Macro tokens: `{ENTER}`, `{TAB}`, `{WAIT:0.5}` (seconds, up to 10). Anything els
    then install **Seeed nRF52 Boards** and pick **Seeed XIAO nRF52840**. Do not use the "mbed-enabled" package, it lacks the Bluetooth and storage libraries this firmware uses. No extra libraries are needed.
 2. **Breadboard.** Wire one jumper to **D0** and one to **GND**. Touching them together is a switch press. In the final build these go to the 3.5 mm jack.
 3. **Upload** `firmware/Hedgerow_nRF52840/Hedgerow_nRF52840.ino`.
-4. **Fob.** Use a beacon tag, or the free **nRF Connect** phone app advertising as an **iBeacon**. Phones change their Bluetooth address every few minutes, so binding by iBeacon ID is what keeps a phone recognised. A dedicated beacon tag can be bound by either.
+4. **Fob.** Use a beacon tag, or a phone running the free **nRF Connect** app's advertiser. Phones change their Bluetooth address every few minutes, so a phone has to be matched by something else:
+   - **Android:** advertise as an iBeacon and use "Match by beacon ID or address".
+   - **iPhone:** give the advertisement a distinctive name and use "Match by device name". iPhones generally only advertise while the app is open on screen.
+   A beacon tag with a fixed address can use "Match by beacon ID or address".
 5. **Configure.** Open `configurator/configurator.html` in Chrome or Edge, press Connect, pick the hub's port, then:
    - Bind the fob from the nearby device list (hold it next to the hub so it is at the top).
    - Sit where the user normally sits and press **Use current signal as threshold**, then **Save settings**.
@@ -50,7 +54,9 @@ The configurator is keyboard-first: F6 / Shift+F6 jump between sections, Tab mov
 
 ### When the hub accepts changes
 
-Changes are only accepted in config mode. The configurator can switch the hub into config mode only when no fob is bound yet or the bound fob is in range. Otherwise someone has to hold the switch for 10 seconds. Config mode ends on Disconnect, after 10 minutes without commands, or with a 2 to 10 second hold.
+Changes are only accepted in config mode. The configurator can switch the hub into config mode only when no fob is bound yet or the bound fob is in range. Otherwise someone has to tap the switch once and then hold it for 10 seconds. Config mode ends on "Finish and disconnect", with the same tap-and-hold gesture, or after 10 minutes without any commands from the configurator.
+
+The configurator's first section also has a **Restart hub** button (same as 2 taps then a 10 second hold). The page reconnects to the hub by itself after the restart.
 
 Binding a different fob keeps the passwords only if the current fob is nearby. Binding without it (lost fob) erases every password first.
 
@@ -64,10 +70,10 @@ Binding a different fob keeps the passwords only if the current fob is nearby. B
 
 **Does not protect against** someone with time, a laptop and some skill:
 - **Firmware replacement.** Anyone who can plug the hub into a computer can put it into update mode (from software, or by double-tapping reset) and load their own firmware, which could then read the stored passwords. The bootloader on this board does not require signed firmware. Treat the hub like a written password list kept in a locked drawer: safe from casual access, not from a determined attacker.
-- **Fob copying.** The fob is recognised by its address or iBeacon ID, which it broadcasts openly. Someone with a Bluetooth sniffer and a second device could imitate it.
+- **Fob copying.** The fob is recognised by its address, iBeacon ID or name, which it broadcasts openly. Someone with a Bluetooth sniffer and a second device could imitate it.
 - **Debug port.** The chip's debug pins (on the bottom of the board) can read memory unless debug access protection is turned on.
 
-Possible future hardening: a custom fob (a second XIAO) that answers a cryptographic challenge, and encrypting the stored passwords with a key the fob holds.
+Planned: a standalone 3D-printed beacon built from a second XIAO nRF52840. That also opens the door to a fob that answers a cryptographic challenge instead of just broadcasting an ID, which would stop fob copying.
 
 ## Serial protocol
 
