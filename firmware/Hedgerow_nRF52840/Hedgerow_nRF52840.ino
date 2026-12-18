@@ -37,7 +37,7 @@
 
 using namespace Adafruit_LittleFS_Namespace;
 
-#define FW_VERSION "0.4.1"
+#define FW_VERSION "0.4.2"
 
 // ---------------------------------------------------------------------------
 // Hardware
@@ -657,8 +657,8 @@ bool handleTestSwitch(const String& cmd) {
 // or from the computer only when no fob is bound yet or the bound fob is in range.
 // ---------------------------------------------------------------------------
 // PROTO = configurator protocol level, so the page can tell when the hub needs re-flashing.
-// 2 = slot names, switch EVENT lines, extra key tokens. 3 = LED reports.
-#define HR_PROTOCOL 3
+// 2 = slot names, switch EVENT lines, extra key tokens. 3 = LED reports. 4 = RANGE and LOCK reports.
+#define HR_PROTOCOL 4
 
 void sendConfig() {
   Serial.printf("PROTO:%d\n", HR_PROTOCOL);
@@ -668,6 +668,7 @@ void sendConfig() {
   Serial.println("TESTSW:0");
 #endif
   Serial.printf("LED:%06lX\n", ledNow & 0xFFFFFF);
+  Serial.printf("RANGE:%d\n", userInRange ? 1 : 0);
   Serial.printf("CFG:%ld,%lu,%lu,%lu,%lu,%lu,%u,0x%06lX,0x%06lX,0x%06lX,%u\n",
                 (long)cfg.rssiThreshold, cfg.debounceMs, cfg.tapGapMs, cfg.cancelHoldMs,
                 cfg.typeDelayMs, cfg.autoLockDelayMs, cfg.ledOnWhenIdle,
@@ -919,10 +920,18 @@ void loop() {
     userInRange = false;
     if (!pcAutoLocked && !configMode && cfg.fobId[0]) {
       triggerOSLock();
+      if (Serial) Serial.println("EVENT:LOCK");
       pcAutoLocked = true;
     }
   }
   if (userInRange) pcAutoLocked = false;
+
+  // Tell the configurator when the fob comes into or leaves range (it mirrors this on the Test page)
+  static int lastRangeSent = -1;
+  if ((int)userInRange != lastRangeSent) {
+    lastRangeSent = userInRange;
+    if (Serial) Serial.printf("RANGE:%d\n", lastRangeSent);
+  }
 
   setLed(getIdleLed());
 

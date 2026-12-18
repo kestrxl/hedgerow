@@ -60,6 +60,22 @@
   .tabs { display: flex; gap: .4rem; align-items: center; max-width: 900px; margin: .75rem auto 0; padding: 0 1.25rem; }
   .tabs [role=tab] { padding: .45rem 1.1rem; border-radius: 6px 6px 0 0; }
   .tabs [role=tab][aria-selected=true] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .rangefield { position: relative; min-height: 19rem; margin: .5rem 0 1rem; border: 2px dotted #c0475a; border-radius: 14px; padding: 2rem 1rem 1rem; }
+  .rangebox { position: relative; width: 62%; min-width: 26rem; border: 2px dotted var(--ok); border-radius: 14px; padding: 1.6rem 1rem .8rem; }
+  .zonelabel { position: absolute; top: .35rem; left: .9rem; font-size: .85rem; font-weight: 700; color: var(--ok); letter-spacing: .05em; }
+  .zonelabel.out { left: auto; right: .9rem; color: #e06c7d; }
+  .beacon { position: absolute; width: 4.2rem; height: 4.2rem; transform: rotate(45deg); background: #2f3540; border: 2px solid var(--text);
+            border-radius: 8px; cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center; z-index: 2; }
+  .beacon span { transform: rotate(-45deg); font-size: .8rem; font-weight: 700; pointer-events: none; }
+  .beacon.dragging { cursor: grabbing; } .beacon.fixed { cursor: default; opacity: .85; }
+  .beaconinfo { position: absolute; font-size: .8rem; font-weight: 600; white-space: nowrap; z-index: 2; pointer-events: none; }
+  .dots { display: flex; gap: .45rem; margin: .4rem 0 .2rem; }
+  .dots span { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--muted); }
+  .toggle { gap: .6rem; margin-bottom: .6rem; }
+  .tlabel { font-weight: 700; letter-spacing: .05em; color: var(--muted); } .tlabel.on { color: var(--text); }
+  [role=switch] { width: 3.4rem; height: 1.8rem; border-radius: 1rem; padding: 0; position: relative; }
+  [role=switch] span { position: absolute; top: .2rem; left: .25rem; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: var(--text); transition: left .15s; }
+  [role=switch][aria-checked=true] span { left: 1.85rem; }
   .hubrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0; margin: .5rem 0 1rem; }
   .hubbox { width: 9rem; height: 6rem; border-radius: 1.4rem; background: #2c3138; border: 2px solid #4a515a; display: flex;
             flex-direction: column; align-items: center; justify-content: center; gap: .5rem; box-shadow: inset 0 -6px 12px rgba(0,0,0,.35); }
@@ -108,7 +124,7 @@
   <button role="tab" id="tabSetup" aria-selected="true" aria-controls="viewSetup">Setup</button>
   <button role="tab" id="tabTest" aria-selected="false" aria-controls="viewTest" tabindex="-1">Test</button>
   <span class="hint" id="simBar" hidden style="margin:0 0 0 auto">Simulated hub:
-    <label><input type="checkbox" id="simFob" checked> fob nearby</label></span>
+    move the beacon on the Test tab to change the fob's range</span>
 </nav>
 <main>
 <div id="viewSetup" role="tabpanel" aria-labelledby="tabSetup">
@@ -241,43 +257,58 @@
 
 <div id="viewTest" role="tabpanel" aria-labelledby="tabTest" hidden>
   <section id="secHub" aria-labelledby="hHub">
-    <h2 id="hHub">Try the switch</h2>
+    <h2 id="hHub">Device &amp; switch</h2>
     <p id="testNote" class="hint">Connect to the hub (or use the simulated hub) on the Setup page first.</p>
-    <p id="testswOff" class="warnbox" hidden>This hub's firmware has the test switch turned off, so the on-screen button and the <kbd>\</kbd> key can't press it.
+    <p id="testswOff" class="warnbox" hidden>This hub's firmware has the test switch turned off, so the on-screen switch and the <kbd>\</kbd> key can't press it.
       Only the real switch works.</p>
-    <div class="hubrow">
-      <div class="hubbox" aria-label="Hub">
-        <div class="hubled" id="hubLed" role="img" aria-label="Hub LED: off"></div>
-        <div class="hubname">Hedgerow</div>
+    <div class="rangefield" id="rangeField">
+      <div class="rangebox" id="rangeBox">
+        <span class="zonelabel">Range</span>
+        <div class="hubrow">
+          <button id="bigSwitch" class="bigswitch" aria-describedby="switchHelp">Switch</button>
+          <svg class="cord" viewBox="0 0 160 60" aria-hidden="true" preserveAspectRatio="none"><path d="M0 30 C 50 0, 90 60, 160 30" /></svg>
+          <div class="hubbox" aria-label="Hub">
+            <div class="hubname">Hedgerow</div>
+            <div class="hubled" id="hubLed" role="img" aria-label="Hub LED: off"></div>
+          </div>
+        </div>
+        <div class="dots" id="tapDots" aria-hidden="true"></div>
+        <div class="kbsw plain" aria-live="polite"><div><strong id="kbStage">Ready</strong><br>
+          <span class="hint" style="margin:0">Last result: <span id="switchStatus">nothing yet</span></span></div></div>
       </div>
-      <svg class="cord" viewBox="0 0 160 60" aria-hidden="true" preserveAspectRatio="none"><path d="M0 30 C 50 0, 90 60, 160 30" /></svg>
-      <button id="bigSwitch" class="bigswitch" aria-describedby="switchHelp">Switch</button>
-      <div class="kbsw" aria-live="polite">
-        <div class="count" id="kbCount" title="Taps counted">0</div>
-        <div><strong id="kbStage">Ready</strong><br>
-          <span class="hint" style="margin:0">Last result: <span id="switchStatus">nothing yet</span></span></div>
-      </div>
+      <span class="zonelabel out">Out of range</span>
+      <div class="beacon" id="beacon" tabindex="0" role="slider" aria-label="Fob position. Left and right arrow keys move it."
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span>beacon</span></div>
+      <div class="beaconinfo" id="beaconInfo" aria-live="polite"></div>
     </div>
-    <p class="hint" id="switchHelp">Click and hold the Switch button, press <kbd>Space</kbd> on it, or press <kbd>\</kbd> anywhere outside a text box.
-      Tap 1 to 8 times to type that slot. Hold 2 s to cancel (red), 10 s for config mode (green), or tap then hold 10 s to restart (yellow).
-      The LED shows what the hub's LED is doing. Config mode is paused while you are on this page so typing works.</p>
-    <div class="row"><label for="practiceTarget">Typing goes into</label>
-      <select id="practiceTarget"><option value="login">the Username box</option><option value="text">the text box</option></select></div>
+    <p class="hint" id="switchHelp">Click (or press <kbd>Space</kbd> on) the Switch. Tap 1 to 8 times to type that slot; the dots count the taps.
+      Hold 2 s to cancel (red), 10 s for config mode (green), or tap then hold 10 s to restart (yellow). The LED shows what the hub's LED is doing.
+      Drag the beacon in and out of the Range box (or use the arrow keys on it): the hub reacts while you drag, including the
+      slower "still in range" margin and the lock delay. With a real hub the beacon only shows where the hub thinks your real fob is.</p>
   </section>
 
   <section id="secPractice" aria-labelledby="hPractice">
-    <h2 id="hPractice">Practice fields</h2>
-    <p class="hint">Pretend website fields. {TAB} moves from Username to Password, {ENTER} presses Confirm.
-      In the text box, Tab and Enter show as an indent and a new line.</p>
-    <form id="practiceForm" autocomplete="off" class="practice">
-      <div class="field"><label for="practiceUser">Username</label><input type="text" id="practiceUser" spellcheck="false" autocomplete="off"></div>
-      <div class="field"><label for="practicePass">Password</label><input type="password" id="practicePass" spellcheck="false" autocomplete="off"></div>
-      <div class="field" style="justify-content:flex-end"><button type="submit" id="practiceConfirm">Confirm</button></div>
-    </form>
-    <div class="row"><label><input type="checkbox" id="practiceShow"> Show the practice password</label>
-      <button type="button" id="practiceClear">Clear practice boxes</button></div>
-    <p id="practiceResult" class="status" aria-live="polite"></p>
-    <div class="field"><label for="practiceText">Text box</label><textarea id="practiceText" spellcheck="false"></textarea></div>
+    <h2 id="hPractice">Practice</h2>
+    <div class="row toggle">
+      <span id="lblLogin" class="tlabel on">LOGIN</span>
+      <button id="practiceMode" role="switch" aria-checked="false" aria-label="Practice area: login form or text field"><span></span></button>
+      <span id="lblText" class="tlabel">TEXT FIELD</span>
+    </div>
+    <div id="practiceLogin">
+      <p class="hint">Pretend website fields. Typing starts in Username; {TAB} moves to Password, {ENTER} presses Confirm.</p>
+      <form id="practiceForm" autocomplete="off" class="practice">
+        <div class="field"><label for="practiceUser">Username</label><input type="text" id="practiceUser" spellcheck="false" autocomplete="off"></div>
+        <div class="field"><label for="practicePass">Password</label><input type="password" id="practicePass" spellcheck="false" autocomplete="off"></div>
+        <div class="field" style="justify-content:flex-end"><button type="submit" id="practiceConfirm">Confirm</button></div>
+      </form>
+      <div class="row"><label><input type="checkbox" id="practiceShow"> Show the practice password</label></div>
+      <p id="practiceResult" class="status" aria-live="polite"></p>
+    </div>
+    <div id="practiceTextWrap" hidden>
+      <p class="hint">Typing goes here. Tab and Enter show as an indent and a new line.</p>
+      <div class="field"><label for="practiceText">Text field</label><textarea id="practiceText" spellcheck="false"></textarea></div>
+    </div>
+    <div class="row"><button type="button" id="practiceClear">Clear practice boxes</button></div>
   </section>
 
   <section id="secExternal" aria-labelledby="hExternal">
@@ -516,18 +547,18 @@ function createSimHub() {
     cfg: [-62, 50, 400, 2000, 80, 8000, 0, 0x0A0A0A, 0x500000, 0x280A00, 0],
     fob: "", slots: Array(8).fill(""), names: Array(8).fill(""),
     cols: [0x003C00, 0x000050, 0x3C3C00, 0x320064, 0x003C3C, 0x782800, 0x500028, 0x3C3C3C],
-    config: false, led: -1, timers: [], busy: false
+    config: false, led: -1, timers: [], busy: false,
+    avg: -127, near: false, lastInZone: 0, lastHeard: 0   // same proximity logic as the firmware
   };
   let ctl = null, open = false, rDone = false, stream = null;
   const out = text => { if (ctl && open) try { ctl.enqueue(enc.encode(text + "\n")); } catch (e) {} };
   const later = (ms, fn) => st.timers.push(setTimeout(fn, ms));
-  const fobNear = () => document.getElementById("simFob").checked;
-  const inRange = () => st.fob !== "" && fobNear();
+  const inRange = () => st.fob !== "" && st.near;
   const hex = n => n.toString(16).toUpperCase().padStart(6, "0");
   function led(c) { if (c !== st.led) { st.led = c; out("LED:" + hex(c)); } }
   function idleLed() { led(st.config ? 0x003C00 : !inRange() ? st.cfg[9] : st.cfg[6] ? st.cfg[7] : 0); }
   function sendCfg() {
-    out("PROTO:3"); out("TESTSW:1"); out("LED:" + hex(Math.max(st.led, 0)));
+    out("PROTO:4"); out("TESTSW:1"); out("LED:" + hex(Math.max(st.led, 0))); out("RANGE:" + (inRange() ? 1 : 0));
     const c = st.cfg;
     out(`CFG:${c[0]},${c[1]},${c[2]},${c[3]},${c[4]},${c[5]},${c[6]},0x${hex(c[7])},0x${hex(c[8])},0x${hex(c[9])},${c[10]}`);
     out("FOB:" + (st.fob || "NONE"));
@@ -571,7 +602,7 @@ function createSimHub() {
     st.busy = true;
     const taps = holdS ? n - 1 : n;
     let t = 0;
-    for (let k = 0; k < taps; k++) { const c = st.config ? 0x003C00 : !inRange() ? st.cfg[9] : st.cols[Math.min(k, 7)]; later(t, () => led(c)); t += 250; later(t - 100, idleLed); }
+    for (let k = 0; k < taps; k++) { const c = st.config ? 0x003C00 : !inRange() ? st.cfg[9] : st.cols[Math.min(k, 7)]; later(t, () => led(c)); t += 250; }
     if (holdS) {
       later(t, () => led(st.cfg[8])); t += holdS * 1000;
       if (holdS >= 10 && taps <= 1) later(t - 1, () => led(taps ? 0x3C3C00 : 0x003C00));
@@ -604,7 +635,7 @@ function createSimHub() {
     if (cmd.startsWith("REBIND:")) {
       const keep = st.fob !== "" && inRange();
       if (!keep) { st.slots.fill(""); st.names.fill(""); }
-      st.fob = cmd.slice(7).toUpperCase();
+      st.fob = cmd.slice(7).toUpperCase(); st.near = false; st.lastHeard = 0;
       out(keep ? "STATUS:FOB_BOUND:PASSWORDS_KEPT" : "STATUS:FOB_BOUND:PASSWORDS_WIPED"); return sendCfg();
     }
     let m;
@@ -624,16 +655,32 @@ function createSimHub() {
     }
     out("ERR:UNKNOWN_COMMAND");
   }
+  // Proximity, ten times a second like the hub's Bluetooth scan: smoothing, the threshold,
+  // the 6 dB "already in range" margin and the lock delay all behave as in the firmware.
+  const jitter = () => Math.round(Math.random() * 4 - 2);
+  const proximity = setInterval(() => {
+    if (!open || !st.fob) return;
+    const now = Date.now(), r = beaconRssi() + jitter();
+    st.avg = (now - st.lastHeard > 5000) ? r : Math.trunc((st.avg * 3 + r) / 4);
+    st.lastHeard = now;
+    const needed = st.near ? st.cfg[0] - 6 : st.cfg[0];
+    if (st.avg >= needed) {
+      st.lastInZone = now;
+      if (!st.near) { st.near = true; out("RANGE:1"); if (!st.busy) idleLed(); }
+    } else if (st.near && now - st.lastInZone > st.cfg[5]) {
+      st.near = false; out("RANGE:0");
+      if (!st.config && st.cfg[10] !== 2) out("EVENT:LOCK");
+      if (!st.busy) idleLed();
+    }
+  }, 100);
   // Fake nearby devices and fob signal while in config mode
   const ticker = setInterval(() => {
     if (!open || !st.config) return;
-    const near = fobNear(), jitter = () => Math.round(Math.random() * 4 - 2);
-    out(`SCAN:C0:FF:EE:00:00:01||HEDGEROW SIM|${(near ? -48 : -88) + jitter()}`);
+    out(`SCAN:C0:FF:EE:00:00:01||HEDGEROW SIM|${beaconRssi() + jitter()}`);
     out(`SCAN:5A:11:22:33:44:55||Neighbour's headphones|${-80 + jitter()}`);
     out(`SCAN:7B:66:77:88:99:AA||(no name)|${-86 + jitter()}`);
-    if (st.fob) out(`FOBRSSI:${(near ? -48 : -88) + jitter()}|${inRange() ? 1 : 0}`);
+    if (st.fob) out(`FOBRSSI:${st.avg}|${inRange() ? 1 : 0}`);
   }, 500);
-  document.getElementById("simFob").addEventListener("change", () => { if (open) idleLed(); });
   let buf = "";
   return {
     simulated: true,
@@ -648,7 +695,11 @@ function createSimHub() {
     } }),
     async open() { open = true; setTimeout(idleLed, 50); },
     async setSignals() {},
-    async close() { open = false; st.timers.forEach(clearTimeout); clearInterval(ticker); try { ctl && ctl.close(); } catch (e) {} },
+    simState() {
+      const lockIn = st.near && st.avg < st.cfg[0] - 6 ? Math.max(0, st.cfg[5] - (Date.now() - st.lastInZone)) : null;
+      return { bound: !!st.fob, avg: st.avg, near: st.near, needed: st.near ? st.cfg[0] - 6 : st.cfg[0], lockIn };
+    },
+    async close() { open = false; st.timers.forEach(clearTimeout); clearInterval(ticker); clearInterval(proximity); try { ctl && ctl.close(); } catch (e) {} },
     getInfo() { return {}; }
   };
 }
@@ -679,6 +730,7 @@ let fwProto = null, fwTestSw = null;   // from the hub's PROTO / TESTSW lines (n
 function setTestButtons() {
   const off = !connected || !!testRun || fwTestSw === false;
   ["testPressBtn", "testHoldBtn"].forEach(id => document.getElementById(id).disabled = off);
+  if (document.getElementById("testTaps").value === "") document.getElementById("testPressBtn").disabled = true;
   document.getElementById("bigSwitch").disabled = !connected || fwTestSw === false;
   document.getElementById("testNote").hidden = connected;
 }
@@ -741,7 +793,16 @@ document.getElementById("practiceClear").addEventListener("click", () => {
 // e.g. "\\\" = 3 taps, "\\10" = tap then hold 10 s.
 let cfgTapGap = 400, cfgCancelHold = 2000, cfgCancelColour = 0x500000;
 const kb = { down: false, start: 0, taps: 0, timer: null, tick: null };
-const kbCount = document.getElementById("kbCount"), kbStage = document.getElementById("kbStage");
+const kbStage = document.getElementById("kbStage");
+const tapDots = document.getElementById("tapDots");
+for (let i = 0; i < 8; i++) tapDots.appendChild(document.createElement("span"));
+function showDots(n) {
+  [...tapDots.children].forEach((d, i) => {
+    const c = i < n ? swatchCss(parseInt(slotCols[i], 16)) : "";
+    d.style.background = c; d.style.borderColor = c || "";
+  });
+}
+const practiceTarget = () => practiceModeBtn.getAttribute("aria-checked") === "true" ? practiceText : practiceUser;
 const bigSwitch = document.getElementById("bigSwitch"), hubLed = document.getElementById("hubLed");
 let hubLedColour = 0, ledOverride = null;   // override = colour the page predicts while you hold the button
 function showLed() {
@@ -766,13 +827,14 @@ function kbSend(taps, holdMs) {
   let line = "\\".repeat(Math.min(9, taps + (holdMs ? 1 : 0)));
   if (holdMs) line += Math.min(15, Math.max(Math.ceil(cfgCancelHold / 1000), Math.floor(holdMs / 1000)));
   if (!connected) { document.getElementById("switchStatus").textContent = "not connected, the hub did not get that"; return; }
-  if (!holdMs) (document.getElementById("practiceTarget").value === "text" ? practiceText : practiceUser).focus();
+  if (!holdMs) practiceTarget().focus();
+  ledOverride = null; showLed();
   send(line);
 }
 function pressStart() {
   if (kb.down || testRun || bigSwitch.disabled) return;
   clearTimeout(kb.timer);
-  if (kb.taps === 0) kbCount.textContent = "0";
+  if (kb.taps === 0) showDots(0);
   kb.down = true; kb.start = performance.now();
   bigSwitch.classList.add("down");
   const st = kbHeldStage(0, kb.taps); ledOverride = st[2]; showLed();
@@ -791,9 +853,9 @@ function pressEnd() {
   bigSwitch.classList.remove("down");
   const held = performance.now() - kb.start;
   if (held <= cfgCancelHold) {
-    kb.taps++; kbCount.textContent = kb.taps;
+    kb.taps++; showDots(kb.taps);
     kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""}…`;
-    ledOverride = null; showLed();
+    // the hub's LED stays on the tap colour until the gap runs out, so the page does too
     kb.timer = setTimeout(() => {   // no new press within the tap gap: sequence done
       kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""} sent to the hub`;
       kbSend(kb.taps, 0); kb.taps = 0;
@@ -818,6 +880,89 @@ bigSwitch.addEventListener("keydown", e => { if ((e.key === " " || e.key === "En
 bigSwitch.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); pressEnd(); } });
 showLed();
 
+// ---------------------------------------------------------------- beacon (fob) and Range box
+// Simulated hub: drag the beacon (or arrow keys) and the signal follows its distance from the Range box,
+// live while dragging. Real hub: the beacon just shows where the hub says your real fob is (RANGE lines).
+const rangeField = document.getElementById("rangeField"), rangeBox = document.getElementById("rangeBox");
+const beacon = document.getElementById("beacon"), beaconInfo = document.getElementById("beaconInfo");
+let beaconPos = null, realRange = null;   // beaconPos: {x, y} centre, in px inside rangeField
+function placeBeacon(x, y) {
+  const f = rangeField.getBoundingClientRect(), half = beacon.offsetWidth / 2 + 6;
+  x = Math.max(half, Math.min(f.width - half, x)); y = Math.max(half, Math.min(f.height - half, y));
+  beaconPos = { x, y };
+  beacon.style.left = (x - beacon.offsetWidth / 2) + "px"; beacon.style.top = (y - beacon.offsetHeight / 2) + "px";
+  beaconInfo.style.left = Math.max(4, Math.min(f.width - 230, x - 60)) + "px"; beaconInfo.style.top = (y + beacon.offsetHeight / 2 + 12) + "px";
+  beacon.setAttribute("aria-valuenow", Math.round(x / f.width * 100));
+  updateBeaconInfo();
+}
+function beaconDistance() {   // px from the Range box edge, 0 when inside
+  if (!beaconPos) return 0;
+  const f = rangeField.getBoundingClientRect(), b = rangeBox.getBoundingClientRect();
+  const x = beaconPos.x + f.left, y = beaconPos.y + f.top;
+  const dx = Math.max(b.left - x, 0, x - b.right), dy = Math.max(b.top - y, 0, y - b.bottom);
+  return Math.hypot(dx, dy);
+}
+// About -50 dBm inside the box, falling off outside it. With the default -62 threshold the hub
+// picks the fob up about 20 px outside the box and lets go (after the lock delay) about 45 px out.
+function beaconRssi() { const d = beaconDistance(); return d === 0 ? -50 : Math.max(-100, Math.round(-57 - d / 4)); }
+function defaultBeacon() {
+  const b = rangeBox.getBoundingClientRect(), f = rangeField.getBoundingClientRect();
+  placeBeacon(b.right - f.left - 50, b.top - f.top + b.height / 2);
+}
+function updateBeaconInfo() {
+  const sim = port && port.simulated ? port.simState() : null;
+  beacon.classList.toggle("fixed", !sim);
+  let t;
+  if (sim) {
+    if (!sim.bound) t = `${beaconRssi()} dBm · bind it on Setup`;
+    else {
+      t = `${sim.avg} dBm · ${sim.near ? "in range" : "out of range"}`;
+      if (sim.lockIn !== null) t += ` · locks in ${(sim.lockIn / 1000).toFixed(1)} s`;
+    }
+  } else t = realRange === null ? "your fob: unknown" : realRange ? "your fob: in range" : "your fob: out of range";
+  beaconInfo.textContent = t;
+  beaconInfo.style.color = (sim ? sim.near : realRange) ? "var(--ok)" : "#e06c7d";
+  beacon.setAttribute("aria-valuetext", t);
+}
+function onRange(v) {
+  realRange = v;
+  if (!(port && port.simulated) && currentView === "test") {   // move the beacon to match the real fob
+    const b = rangeBox.getBoundingClientRect(), f = rangeField.getBoundingClientRect();
+    placeBeacon(v ? b.right - f.left - 50 : f.width - 60, b.top - f.top + b.height / 2);
+  }
+  updateBeaconInfo();
+}
+setInterval(() => { if (currentView === "test") updateBeaconInfo(); }, 200);
+beacon.addEventListener("pointerdown", e => {
+  if (!(port && port.simulated)) return;
+  e.preventDefault(); beacon.setPointerCapture(e.pointerId); beacon.classList.add("dragging");
+});
+beacon.addEventListener("pointermove", e => {
+  if (!beacon.classList.contains("dragging")) return;
+  const f = rangeField.getBoundingClientRect();
+  placeBeacon(e.clientX - f.left, e.clientY - f.top);
+});
+const endDrag = () => beacon.classList.remove("dragging");
+beacon.addEventListener("pointerup", endDrag); beacon.addEventListener("pointercancel", endDrag);
+beacon.addEventListener("keydown", e => {
+  if (!(port && port.simulated) || !beaconPos) return;
+  const step = e.shiftKey ? 40 : 10, moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (!moves[e.key]) return;
+  e.preventDefault(); placeBeacon(beaconPos.x + moves[e.key][0], beaconPos.y + moves[e.key][1]);
+});
+window.addEventListener("resize", () => { if (beaconPos && currentView === "test") placeBeacon(beaconPos.x, beaconPos.y); });
+
+// Practice area: LOGIN or TEXT FIELD
+const practiceModeBtn = document.getElementById("practiceMode");
+practiceModeBtn.addEventListener("click", () => {
+  const text = practiceModeBtn.getAttribute("aria-checked") !== "true";
+  practiceModeBtn.setAttribute("aria-checked", text);
+  document.getElementById("practiceLogin").hidden = text;
+  document.getElementById("practiceTextWrap").hidden = !text;
+  document.getElementById("lblLogin").classList.toggle("on", !text);
+  document.getElementById("lblText").classList.toggle("on", text);
+});
+
 // ---------------------------------------------------------------- Setup / Test pages
 let currentView = "setup", pausedConfig = false;
 function showView(v) {
@@ -829,6 +974,7 @@ function showView(v) {
   }
   document.getElementById("viewSetup").hidden = v !== "setup";
   document.getElementById("viewTest").hidden = v !== "test";
+  if (v === "test") { if (!beaconPos) defaultBeacon(); else placeBeacon(beaconPos.x, beaconPos.y); if (realRange !== null && !(port && port.simulated)) onRange(realRange); }
   // Typing is blocked in config mode, so pause it on the Test page and bring it back afterwards
   if (v === "test" && connected && configActive) { pausedConfig = true; send("EXIT_CONFIG"); }
   if (v === "setup" && connected && pausedConfig) { pausedConfig = false; send("ENTER_CONFIG"); }
@@ -847,7 +993,8 @@ function onSwitchEvent(ev) {
   const m = ev.match(/^TAPS:(\d+):(\w+)$/);
   if (m) text = `${m[1]} tap${m[1] === "1" ? "" : "s"} (${SWITCH_WHY[m[2]] || m[2]})`;
   else text = { CANCEL: "long press: cancelled", HOLD_CONFIG: "10 second hold: config mode switched",
-                HOLD_RESTART: "tap + 10 second hold: restarting" }[ev] || ev;
+                HOLD_RESTART: "tap + 10 second hold: restarting",
+                LOCK: "fob left range: the hub sent the lock shortcut (Win+L)" }[ev] || ev;
   document.getElementById("switchStatus").textContent = new Date().toLocaleTimeString() + ", " + text;
   logMsg("Switch: " + text); sInfo();
 }
@@ -866,7 +1013,7 @@ function settingsSavedDone() {
 function settingsSaved() { settingsSavedDone(); }
 
 // Warn plainly when the hub's firmware is older than this page (no PROTO line, or a lower number)
-const PAGE_PROTO = 3;
+const PAGE_PROTO = 3;   // 4 adds RANGE/LOCK reports, which are optional
 let fwCheckTimer = null;
 function scheduleFwCheck() {
   clearTimeout(fwCheckTimer);
@@ -907,6 +1054,7 @@ function handleLine(line) {
     return;
   }
 
+  if (line.startsWith("RANGE:")) { onRange(line === "RANGE:1"); return; }
   if (line.startsWith("LED:")) { hubLedColour = parseInt(line.slice(4), 16) || 0; showLed(); return; }
   if (line.startsWith("PROTO:")) { fwProto = +line.slice(6); return; }
   if (line.startsWith("TESTSW:")) { fwTestSw = line === "TESTSW:1"; document.getElementById("testswOff").hidden = fwTestSw; setTestButtons(); return; }
@@ -1033,12 +1181,13 @@ function renderSlotFlags() {
     progSlot.options[i].textContent = `${tapsText(i)} · ${slotNames[i] || "no name"} · ${slotFlags[i] === "1" ? "saved" : "empty"}`;
   }
   progSlot.value = keep;
-  for (const id of ["testTaps"]) {
-    const sel = document.getElementById(id), k = sel.value;
-    sel.length = 0;
-    for (let j = 0; j < 8; j++) sel.add(new Option(progSlot.options[j].textContent, j));
-    sel.value = k || "0";
-  }
+  // The other-window test lists only slots that have something saved
+  const sel = document.getElementById("testTaps"), k = sel.value;
+  sel.length = 0;
+  for (let j = 0; j < 8; j++) if (slotFlags[j] === "1") sel.add(new Option(tapsText(j) + (slotNames[j] ? " · " + slotNames[j] : ""), j));
+  if (!sel.length) { const o = new Option("No slots saved yet", ""); o.disabled = true; sel.add(o); }
+  if ([...sel.options].some(o => o.value === k)) sel.value = k;
+  if (typeof setTestButtons === "function" && typeof testRun !== "undefined") setTestButtons();
   const list = document.getElementById("slotList");
   list.textContent = "";
   for (let i = 0; i < 8; i++) {
