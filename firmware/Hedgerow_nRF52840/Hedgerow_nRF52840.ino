@@ -20,6 +20,12 @@
  *   hold 2 s            cancel, LED steady red, nothing is typed
  *   hold 10 s           config mode, LED steady green until config is finished
  *   tap, then hold 10 s restart the hub, LED steady yellow (use if the fob is not picked up again)
+ *
+ * Serial test switch (SERIAL_TEST_SWITCH, for testing without a switch plugged in):
+ *   Send a line of backslashes over USB serial. Each \ is one press of the switch.
+ *   A number at the end holds the last press for that many seconds (1-15).
+ *     \        1 tap              \\\      3 taps
+ *     \2       hold 2 s (cancel)  \10     hold 10 s (config)   \\10  tap, then hold 10 s (restart)
  */
 
 #include <Arduino.h>
@@ -31,12 +37,16 @@
 
 using namespace Adafruit_LittleFS_Namespace;
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.3.1"
 
 // ---------------------------------------------------------------------------
 // Hardware
 // ---------------------------------------------------------------------------
 #define SWITCH_PIN D0           // Switch between D0 and GND (3.5 mm jack tip/sleeve)
+
+// Test mode: backslashes sent over USB serial act as switch presses (see top of file).
+// Set to false for everyday use: while on, software on the computer can press the switch.
+#define SERIAL_TEST_SWITCH true
 #define MAX_SLOTS 8
 #define SLOT_LEN 128            // 127 characters + terminator per slot
 #define FOB_ID_LEN 48
@@ -364,7 +374,25 @@ void triggerOSLock() {
   else                 sendKeyPress(KEYBOARD_MODIFIER_LEFTCTRL | KEYBOARD_MODIFIER_LEFTGUI, HID_KEY_Q);
 }
 
-bool isPressed() { return digitalRead(SWITCH_PIN) == LOW; }
+#if SERIAL_TEST_SWITCH
+// Pretend presses from the serial test switch, as time windows (start/end in millis)
+#define VPRESS_MAX 9
+uint32_t vpStart[VPRESS_MAX], vpEnd[VPRESS_MAX];
+int vpCount = 0;
+#endif
+
+// The real switch and the serial test switch both come through here,
+// so every gesture (taps, cancel, config, restart, stop typing) works the same for both.
+bool isPressed() {
+  if (digitalRead(SWITCH_PIN) == LOW) return true;
+#if SERIAL_TEST_SWITCH
+  uint32_t now = millis();
+  for (int i = 0; i < vpCount; i++) {
+    if ((int32_t)(now - vpStart[i]) >= 0 && (int32_t)(now - vpEnd[i]) < 0) return true;
+  }
+#endif
+  return false;
+}
 
 // Pause that can be interrupted by a switch press (cancel typing)
 bool interruptibleDelay(uint32_t ms) {
@@ -476,6 +504,43 @@ PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
   return PRESS_TAP;
 }
 
+#if SERIAL_TEST_SWITCH
+// Turns a line like "\\\" (3 taps) or "\\10" (tap, then hold 10 s) into pretend presses.
+// Returns false if the line is not a test switch command.
+bool handleTestSwitch(const String& cmd) {
+  int n = 0;
+  while (n < (int)cmd.length() && cmd[n] == '\\') n++;
+  if (n == 0) return false;
+
+  String rest = cmd.substring(n);
+  rest.trim();
+  long holdS = 0;
+  if (rest.length()) {
+    holdS = rest.toInt();
+    if (holdS < 1 || holdS > 15) { Serial.println("ERR:TEST_SWITCH_HOLD_1_TO_15_S"); return true; }
+  }
+  if (n > VPRESS_MAX) n = VPRESS_MAX;
+
+  // A tap must outlast the debounce; the gap must be long enough to see the release
+  // but shorter than tapGapMs so the taps count as one sequence.
+  uint32_t tapMs = cfg.debounceMs + 100;
+  uint32_t gapMs = max(cfg.tapGapMs / 2, cfg.debounceMs + 50);
+  uint32_t t = millis() + 20;
+  for (int i = 0; i < n; i++) {
+    bool last = (i == n - 1);
+    uint32_t len = (last && holdS) ? (uint32_t)holdS * 1000 + cfg.debounceMs + 200 : tapMs;
+    vpStart[i] = t;
+    vpEnd[i] = t + len;
+    t += len + gapMs;
+  }
+  vpCount = n;
+  Serial.printf("STATUS:TEST_SWITCH:%d_PRESS%s", n, n == 1 ? "" : "ES");
+  if (holdS) Serial.printf(":LAST_HELD_%lds", holdS);
+  Serial.println();
+  return true;
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Serial protocol (used by configurator.html)
 //
@@ -488,6 +553,7 @@ PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
 //   SETCFG:<11 comma separated values>
 //   WIPE
 //   RESTART                        (allowed any time, restarts the hub)
+//   \ \\\ \10 ...                    test switch presses, allowed any time (SERIAL_TEST_SWITCH)
 //
 // All changes need config mode. Config mode can be entered with a 10 s switch hold,
 // or from the computer only when no fob is bound yet or the bound fob is in range.
@@ -533,6 +599,9 @@ void handleSerialCommands() {
     restartHub("USB");
     return;
   }
+#if SERIAL_TEST_SWITCH
+  if (handleTestSwitch(cmd)) return;
+#endif
   if (cmd == "ENTER_CONFIG") {
     if (configMode) { Serial.println("STATUS:CONFIG_ACTIVE:ALREADY"); return; }
     if (cfg.fobId[0] == '\0' || userInRange) enterConfigMode("USB");
