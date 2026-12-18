@@ -108,14 +108,14 @@
       <label for="bleList">Nearby Bluetooth devices (strongest first)</label>
       <select id="bleList" size="8" disabled></select>
       <p class="hint">Hold the fob right next to the hub, it should rise to the top. Devices marked iBeacon are matched by their
-        beacon ID, which still works when a phone changes its Bluetooth address. Binding a different fob while the current fob
-        is NOT nearby wipes every stored password.</p>
+        beacon ID, which still works when a phone changes its Bluetooth address. Binding is one press. Only if it would wipe
+        the stored passwords (a different fob while the current one is NOT nearby) does the button turn red and ask for a second press.</p>
       <fieldset class="row" style="border:0;padding:0;margin:0 0 .6rem">
         <legend class="sr-only">Match the fob by</legend>
         <label><input type="radio" name="matchBy" value="auto" checked> Match by beacon ID or address (beacon tags, Android)</label>
         <label><input type="radio" name="matchBy" value="name"> Match by device name (iPhone)</label>
       </fieldset>
-      <div class="row"><button id="bindBtn" class="danger" disabled>Bind selected fob</button></div>
+      <div class="row"><button id="bindBtn" class="primary" disabled>Bind selected fob</button></div>
     </div>
   </section>
 
@@ -407,11 +407,13 @@ setInterval(() => {
 
 const meterMin = -100, meterMax = -30;
 const pct = v => Math.max(0, Math.min(100, (v - meterMin) / (meterMax - meterMin) * 100));
-let savedRssi = null;   // threshold the hub is actually using (from its last CFG line)
+let savedRssi = null;
+let lastInRange = false;   // hub's own in-range verdict for the bound fob   // threshold the hub is actually using (from its last CFG line)
 function onFobRssi(s) {
   const [r, inRange] = s.split("|").map(Number);
   const fill = document.getElementById("fobFill");
   lastFobRssi = r > -127 ? r : null;
+  lastInRange = !!inRange;
   document.getElementById("fobRssiText").textContent = lastFobRssi === null ? "no signal" :
       `${r} dBm, ${inRange ? "in range" : "out of range"}` +
       (savedRssi !== null && +document.getElementById("rssi").value !== savedRssi ? " (new threshold not saved yet)" : "");
@@ -514,14 +516,33 @@ updateMark();
 document.getElementById("connectBtn").addEventListener("click", connect);
 document.getElementById("disconnectBtn").addEventListener("click", disconnect);
 document.getElementById("restartBtn").addEventListener("click", () => send("RESTART"));
-armTwoStep(document.getElementById("bindBtn"), "Press again to bind", () => {
+// Bind: one press normally. Only when binding would wipe stored passwords (a fob is bound,
+// passwords are saved and that fob is not in range) does it ask for a second, red press.
+function doBind() {
   if (!bleList.value) { logMsg("Pick a device in the list first."); sErr(); return; }
   const d = devices.get(bleList.value);
   if (document.querySelector('input[name="matchBy"]:checked').value === "name") {
     if (!d || !d.name) { logMsg("That device is not sending a name. Set a name in the phone's beacon app first."); sErr(); return; }
     send("REBIND:NAME:" + d.name.trim());
   } else send("REBIND:" + bleList.value);
+}
+const bindBtn = document.getElementById("bindBtn");
+const bindText = bindBtn.textContent;
+const bindReset = () => {
+  bindBtn.textContent = bindText; bindBtn.className = "primary"; bindBtn.dataset.armed = "";
+  if (pendingConfirm === bindReset) pendingConfirm = null;
+};
+bindBtn.addEventListener("click", () => {
+  if (!bleList.value) { logMsg("Pick a device in the list first."); sErr(); return; }
+  const fobBound = document.getElementById("fobId").textContent !== "none";
+  const wouldWipe = fobBound && slotFlags.includes("1") && !lastInRange;
+  if (!wouldWipe || bindBtn.dataset.armed) { bindReset(); doBind(); return; }
+  if (pendingConfirm) pendingConfirm();
+  bindBtn.dataset.armed = "1"; bindBtn.className = "danger";
+  bindBtn.textContent = "Current fob not nearby: press again to bind and WIPE all passwords";
+  pendingConfirm = bindReset; sInfo();
 });
+bindBtn.addEventListener("blur", bindReset);
 bleList.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("bindBtn").focus(); } });
 armTwoStep(document.getElementById("wipeBtn"), "Press again to wipe everything", () => send("WIPE"));
 document.getElementById("useRssiBtn").addEventListener("click", () => {
