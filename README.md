@@ -52,7 +52,7 @@ Macro tokens: `{ENTER}`, `{TAB}`, `{ESC}`, `{BKSP}`, `{DEL}`, `{SPACE}`, `{UP}`,
 
 The configurator is keyboard-first: Tab and Shift+Tab move through the page, arrow keys move inside lists and the on-screen keys, Enter saves, Esc clears a password box or cancels a pending "press again" confirmation. Sounds can be turned off in the header.
 
-Passwords are entered in one editor: pick the slot (the list shows each slot's name and whether it is saved), give it a name, and type the password. Hidden typing needs a second matching box; "Show the password while typing" removes the second box. Buttons insert key tokens, paste and copy, and open built-in on-screen keys. The "Switch test" line in section 1 shows every switch press the hub detects, which is the quickest way to check wiring. On start-up the LED blinks blue twice to show the firmware is running.
+Passwords are entered in one editor: pick the slot (the list shows each slot's name and whether it is saved), give it a name, and type the password. Hidden typing needs a second matching box; "Show the password while typing" removes the second box. Buttons insert key tokens, paste and copy, and open built-in on-screen keys. Section 4 (Test) has pretend username/password fields and a text box the hub can type into, a countdown test for typing into other programs, and a live view of switch gestures made with the backslash key. It also shows every press the hub detects, which is the quickest way to check wiring. If the hub's firmware is older than the page, the page says so and asks for a re-flash. On start-up the LED blinks blue twice to show the firmware is running.
 
 ### When the hub accepts changes
 

@@ -37,7 +37,7 @@
 
 using namespace Adafruit_LittleFS_Namespace;
 
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.4.0"
 
 // ---------------------------------------------------------------------------
 // Hardware
@@ -650,7 +650,17 @@ bool handleTestSwitch(const String& cmd) {
 // All changes need config mode. Config mode can be entered with a 10 s switch hold,
 // or from the computer only when no fob is bound yet or the bound fob is in range.
 // ---------------------------------------------------------------------------
+// PROTO = configurator protocol level, so the page can tell when the hub needs re-flashing.
+// 2 = slot names, switch EVENT lines, extra key tokens.
+#define HR_PROTOCOL 2
+
 void sendConfig() {
+  Serial.printf("PROTO:%d\n", HR_PROTOCOL);
+#if defined(SERIAL_TEST_SWITCH) && SERIAL_TEST_SWITCH
+  Serial.println("TESTSW:1");
+#else
+  Serial.println("TESTSW:0");
+#endif
   Serial.printf("CFG:%ld,%lu,%lu,%lu,%lu,%lu,%u,0x%06lX,0x%06lX,0x%06lX,%u\n",
                 (long)cfg.rssiThreshold, cfg.debounceMs, cfg.tapGapMs, cfg.cancelHoldMs,
                 cfg.typeDelayMs, cfg.autoLockDelayMs, cfg.ledOnWhenIdle,
