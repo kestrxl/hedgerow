@@ -45,7 +45,7 @@ Macro tokens: `{ENTER}`, `{TAB}`, `{WAIT:0.5}` (seconds, up to 10). Anything els
    - **Android:** advertise as an iBeacon and use "Match by beacon ID or address".
    - **iPhone:** give the advertisement a distinctive name and use "Match by device name". iPhones generally only advertise while the app is open on screen.
    A beacon tag with a fixed address can use "Match by beacon ID or address".
-5. **Configure.** Open `configurator/configurator.html` in Chrome or Edge, press Connect, pick the hub's port, then:
+5. **Configure.** Open the hosted setup page at https://kestrxl.github.io/hedgerow/ (or the local file `configurator/configurator.html`) in Chrome or Edge, press Connect, pick the hub's port, then:
    - Bind the fob from the nearby device list (hold it next to the hub so it is at the top).
    - Sit where the user normally sits and press **Use current signal as threshold**, then **Save settings**.
    - Type each password and press Enter.
