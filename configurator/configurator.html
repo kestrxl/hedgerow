@@ -100,7 +100,7 @@
         <div class="fill" id="fobFill"></div><div class="mark" id="fobMark" title="Unlock threshold"></div>
       </div>
       <p class="hint">Yellow mark is the unlock threshold. Sit where the user normally sits, wait a few seconds, then
-        press "Use current signal" to set the threshold a little below the live reading.</p>
+        press "Use current signal". That sets the threshold a little below the live reading and saves it to the hub straight away.</p>
       <div class="row"><button id="useRssiBtn" disabled>Use current signal as threshold</button></div>
     </div>
 
@@ -407,12 +407,14 @@ setInterval(() => {
 
 const meterMin = -100, meterMax = -30;
 const pct = v => Math.max(0, Math.min(100, (v - meterMin) / (meterMax - meterMin) * 100));
+let savedRssi = null;   // threshold the hub is actually using (from its last CFG line)
 function onFobRssi(s) {
   const [r, inRange] = s.split("|").map(Number);
   const fill = document.getElementById("fobFill");
   lastFobRssi = r > -127 ? r : null;
   document.getElementById("fobRssiText").textContent = lastFobRssi === null ? "no signal" :
-      `${r} dBm, ${inRange ? "in range" : "out of range"}`;
+      `${r} dBm, ${inRange ? "in range" : "out of range"}` +
+      (savedRssi !== null && +document.getElementById("rssi").value !== savedRssi ? " (new threshold not saved yet)" : "");
   fill.style.width = (lastFobRssi === null ? 0 : pct(r)) + "%";
   fill.classList.toggle("in", !!inRange);
   document.getElementById("fobMeter").setAttribute("aria-valuenow", lastFobRssi ?? -100);
@@ -424,6 +426,7 @@ document.getElementById("rssi").addEventListener("input", updateMark);
 function onCfg(s) {
   const v = s.split(",");
   const set = (id, val) => document.getElementById(id).value = val;
+  savedRssi = +v[0];
   set("rssi", +v[0]); set("debounce", +v[1]); set("tapGap", +v[2]); set("cancelHold", +v[3]);
   set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000);
   document.getElementById("idleOn").checked = v[6] === "1";
@@ -525,8 +528,8 @@ document.getElementById("useRssiBtn").addEventListener("click", () => {
   if (lastFobRssi === null) return;
   document.getElementById("rssi").value = Math.max(-100, lastFobRssi - 4);
   updateMark();
-  logMsg("Threshold set to " + (lastFobRssi - 4) + " dBm. Press Save settings to keep it.");
-  document.getElementById("saveSettingsBtn").focus(); sInfo();
+  logMsg("Threshold set to " + Math.max(-100, lastFobRssi - 4) + " dBm, saving to the hub.");
+  document.getElementById("settingsForm").requestSubmit();
 });
 document.getElementById("settingsForm").addEventListener("submit", ev => {
   ev.preventDefault();
