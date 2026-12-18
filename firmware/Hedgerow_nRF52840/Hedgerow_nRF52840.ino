@@ -105,8 +105,16 @@ struct HubSecrets {
 HubConfig  cfg;
 HubSecrets secrets;
 
+// Labels for each slot, shown in the configurator (e.g. "Bank"). Not secret, but wiped with the passwords.
+#define NAME_LEN 24
+struct HubNames {
+  char names[MAX_SLOTS][NAME_LEN];
+};
+HubNames slotNames;
+
 const char* CFG_FILE = "/hedgerow_cfg.bin";
 const char* SEC_FILE = "/hedgerow_sec.bin";
+const char* NAMES_FILE = "/hedgerow_names.bin";
 
 // What a press ended as
 enum PressResult { PRESS_TAP, PRESS_CANCEL, PRESS_CONFIG, PRESS_RESTART };
@@ -202,6 +210,7 @@ bool readFile(const char* path, void* data, size_t len) {
 }
 
 void saveConfig()  { writeFile(CFG_FILE, &cfg, sizeof(cfg)); }
+void saveNames()   { writeFile(NAMES_FILE, &slotNames, sizeof(slotNames)); }
 
 // Physically erase the whole internal filesystem, then write the settings and passwords back.
 // LittleFS never overwrites in place: deleting or replacing a file leaves the old bytes in
@@ -220,6 +229,7 @@ void rewriteStorage() {
   bool any = false;
   for (int i = 0; i < MAX_SLOTS; i++) if (secrets.slots[i][0]) any = true;
   if (any) writeFile(SEC_FILE, &secrets, sizeof(secrets));
+  saveNames();
 }
 
 void saveSecrets() { rewriteStorage(); }
@@ -271,6 +281,10 @@ void loadAllData() {
   if (!readFile(SEC_FILE, &secrets, sizeof(secrets))) {
     memset(&secrets, 0, sizeof(secrets));
   }
+  if (!readFile(NAMES_FILE, &slotNames, sizeof(slotNames))) {
+    memset(&slotNames, 0, sizeof(slotNames));
+  }
+  for (int i = 0; i < MAX_SLOTS; i++) slotNames.names[i][NAME_LEN - 1] = '\0';
   for (int i = 0; i < MAX_SLOTS; i++) secrets.slots[i][SLOT_LEN - 1] = '\0';
 }
 
@@ -278,6 +292,7 @@ void loadAllData() {
 // Deleting a LittleFS file only unlinks it, the old bytes stay in flash until reused.
 void wipeAllCredentials() {
   memset(&secrets, 0, sizeof(secrets));
+  memset(&slotNames, 0, sizeof(slotNames));
   rewriteStorage();
   Serial.println("STATUS:ALL_PASSWORDS_WIPED");
 }
@@ -437,7 +452,17 @@ bool interruptibleDelay(uint32_t ms) {
   return true;
 }
 
-// Types one slot. Tokens: {ENTER} {TAB} {WAIT:seconds}. Unknown {tokens} are typed literally.
+// Key tokens a slot can contain, e.g. {ENTER}. Matched ignoring case.
+struct KeyToken { const char* name; uint8_t key; };
+static const KeyToken KEY_TOKENS[] = {
+  { "ENTER", HID_KEY_ENTER }, { "TAB", HID_KEY_TAB }, { "ESC", HID_KEY_ESCAPE },
+  { "BKSP", HID_KEY_BACKSPACE }, { "DEL", HID_KEY_DELETE }, { "SPACE", HID_KEY_SPACE },
+  { "UP", HID_KEY_ARROW_UP }, { "DOWN", HID_KEY_ARROW_DOWN }, { "LEFT", HID_KEY_ARROW_LEFT },
+  { "RIGHT", HID_KEY_ARROW_RIGHT }, { "HOME", HID_KEY_HOME }, { "END", HID_KEY_END },
+};
+
+// Types one slot. Tokens: {ENTER} {TAB} {ESC} {BKSP} {DEL} {SPACE} {UP} {DOWN} {LEFT} {RIGHT}
+// {HOME} {END} {WAIT:seconds}. Unknown {tokens} are typed literally.
 // Pressing the switch while typing stops it.
 void executeMacroSlot(int slot) {
   if (slot < 0 || slot >= MAX_SLOTS) return;
@@ -456,13 +481,19 @@ void executeMacroSlot(int slot) {
         const char* t = m + i + 1;
         bool handled = true;
         bool ok = true;
-        if (tlen == 5 && strncasecmp(t, "ENTER", 5) == 0)      ok = sendKeyPress(0, HID_KEY_ENTER);
-        else if (tlen == 3 && strncasecmp(t, "TAB", 3) == 0)   ok = sendKeyPress(0, HID_KEY_TAB);
-        else if (tlen > 5 && strncasecmp(t, "WAIT:", 5) == 0) {
+        handled = false;
+        for (const KeyToken& k : KEY_TOKENS) {
+          if (tlen == strlen(k.name) && strncasecmp(t, k.name, tlen) == 0) {
+            ok = sendKeyPress(0, k.key);
+            handled = true;
+            break;
+          }
+        }
+        if (!handled && tlen > 5 && strncasecmp(t, "WAIT:", 5) == 0) {
           float secs = atof(t + 5);
           if (secs > 0 && secs <= 10.0f) ok = interruptibleDelay((uint32_t)(secs * 1000));
+          handled = true;
         }
-        else handled = false;
 
         if (handled) {
           if (!ok) break;
@@ -564,6 +595,7 @@ void sendConfig() {
   flags[MAX_SLOTS] = '\0';
   Serial.printf("SLOTS:%s\n", flags);
   for (int i = 0; i < MAX_SLOTS; i++) Serial.printf("SCOL:%d:0x%06lX\n", i, cfg.slotColours[i]);
+  for (int i = 0; i < MAX_SLOTS; i++) Serial.printf("SNAME:%d:%s\n", i, slotNames.names[i]);
 }
 
 bool parseSlotAndColour(const String& args, int& slot, uint32_t& col, int& afterColour) {
@@ -687,6 +719,23 @@ void handleSerialCommands() {
     }
     sendConfig();
   }
+  else if (cmd.startsWith("SETNAME:")) {
+    // SETNAME:<n>:<label>  (empty label clears it). Plain printable characters only.
+    int c1 = cmd.indexOf(':', 8);
+    int slot = (c1 < 0) ? -1 : cmd.substring(8, c1).toInt();
+    if (c1 < 0 || slot < 0 || slot >= MAX_SLOTS) { Serial.println("ERR:BAD_SLOT"); return; }
+    String label = cmd.substring(c1 + 1);
+    label.trim();
+    memset(slotNames.names[slot], 0, NAME_LEN);
+    int n = 0;
+    for (unsigned i = 0; i < label.length() && n < NAME_LEN - 1; i++) {
+      char ch = label[i];
+      if (ch >= 32 && ch < 127) slotNames.names[slot][n++] = ch;
+    }
+    saveNames();
+    Serial.printf("STATUS:SLOT_%d_NAME_SAVED\n", slot + 1);
+    sendConfig();
+  }
   else if (cmd.startsWith("SETCFG:")) {
     String vals = cmd.substring(7);
     long p[11];
@@ -758,6 +807,11 @@ void setup() {
   Bluefruit.Scanner.setInterval(160, 80);   // every 100 ms, listen 50 ms
   Bluefruit.Scanner.useActiveScan(true);    // also get scan responses (device names)
   Bluefruit.Scanner.start(0);
+
+  // Two short blue blinks: the firmware has started. After this the LED shows the idle state
+  // (dim amber = fob out of range, off = fob in range and ready, unless "keep LED lit" is on).
+  for (int i = 0; i < 2; i++) { setLed(0x000050); delay(150); setLed(0); delay(150); }
+  setLed(getIdleLed());
 }
 
 void loop() {
@@ -807,6 +861,16 @@ void loop() {
       lastRelease = millis();
     }
     delay(5);
+  }
+
+  // Report every gesture so the configurator can show that the switch is wired up.
+  // (Only gesture names go out, never slot contents.)
+  if (res == PRESS_TAP) {
+    const char* why = configMode ? "CONFIG_MODE" : (!canType || !userInRange) ? "FOB_OUT_OF_RANGE"
+                    : taps > MAX_SLOTS ? "TOO_MANY" : !secrets.slots[taps - 1][0] ? "EMPTY_SLOT" : "TYPING";
+    Serial.printf("EVENT:TAPS:%d:%s\n", taps, why);
+  } else {
+    Serial.printf("EVENT:%s\n", res == PRESS_CANCEL ? "CANCEL" : res == PRESS_CONFIG ? "HOLD_CONFIG" : "HOLD_RESTART");
   }
 
   if (res == PRESS_RESTART) {

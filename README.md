@@ -32,7 +32,7 @@ While holding, the LED goes red at the cancel time and then changes to green or 
 
 If the computer is asleep, a tap wakes it before typing.
 
-Macro tokens: `{ENTER}`, `{TAB}`, `{WAIT:0.5}` (seconds, up to 10). Anything else in braces is typed as-is. Up to 127 characters per slot. Characters are sent as a **US keyboard layout**, so on other layouts some symbols will come out differently.
+Macro tokens: `{ENTER}`, `{TAB}`, `{ESC}`, `{BKSP}`, `{DEL}`, `{SPACE}`, `{UP}`, `{DOWN}`, `{LEFT}`, `{RIGHT}`, `{HOME}`, `{END}`, `{WAIT:0.5}` (seconds, up to 10). Anything else in braces is typed as-is. Up to 127 characters per slot. Characters are sent as a **US keyboard layout**, so on other layouts some symbols will come out differently.
 
 ## Setup
 
@@ -50,7 +50,9 @@ Macro tokens: `{ENTER}`, `{TAB}`, `{WAIT:0.5}` (seconds, up to 10). Anything els
    - Sit where the user normally sits and press **Use current signal as threshold**, then **Save settings**.
    - Type each password and press Enter.
 
-The configurator is keyboard-first: F6 / Shift+F6 jump between sections, Tab moves within one, Enter saves, Esc clears a password box or cancels a pending "press again" confirmation. Sounds can be turned off in the header.
+The configurator is keyboard-first: Tab and Shift+Tab move through the page, arrow keys move inside lists and the on-screen keys, Enter saves, Esc clears a password box or cancels a pending "press again" confirmation. Sounds can be turned off in the header.
+
+Passwords are entered in one editor: pick the slot (the list shows each slot's name and whether it is saved), give it a name, and type the password. Hidden typing needs a second matching box; "Show the password while typing" removes the second box. Buttons insert key tokens, paste and copy, and open built-in on-screen keys. The "Switch test" line in section 1 shows every switch press the hub detects, which is the quickest way to check wiring. On start-up the LED blinks blue twice to show the firmware is running.
 
 ### When the hub accepts changes
 

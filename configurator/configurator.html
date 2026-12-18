@@ -16,6 +16,7 @@
     --danger: #ff7b7b; --danger-bg: #5a1f24; --focus: #ffd36b;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;
            padding: .75rem 1.25rem; background: var(--panel); border-bottom: 1px solid var(--border); }
@@ -42,27 +43,32 @@
   .pill.warn { color: var(--warn); border-color: var(--warn); }
   .pill.bad { color: var(--danger); border-color: var(--danger); }
   .swatch { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 1px solid var(--border); vertical-align: middle; }
-  /* slots */
-  .slot { display: grid; grid-template-columns: 5.2rem 4.6rem 1.5rem 9rem 1fr auto auto; gap: .5rem; align-items: center;
-          padding: .35rem 0; border-top: 1px solid var(--border); }
-  .slot:first-of-type { border-top: 0; }
-  .slot input[type=password] { width: 100%; }
+  /* password editor */
+  .prog { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .4rem 1.25rem; }
+  .prog input[type=text], .prog input[type=password], .prog select { width: 100%; }
+  .keys { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .keys button { padding: .25rem .5rem; font: .85rem ui-monospace, Consolas, monospace; }
+  #osk { display: grid; grid-template-columns: repeat(13, minmax(2.2rem, 1fr)); gap: .25rem; margin-top: .5rem; }
+  #osk button { padding: .45rem 0; font: 1rem ui-monospace, Consolas, monospace; }
+  #osk button.wide { grid-column: span 2; font-family: inherit; font-size: .85rem; }
+  #osk button.on { background: var(--accent); color: var(--accent-text); }
+  #progStatus { min-height: 1.5em; font-weight: 600; }
+  #progStatus.busy { color: var(--warn); } #progStatus.ok { color: var(--ok); } #progStatus.bad { color: var(--danger); }
+  .slotlist { list-style: none; padding: 0; margin: .75rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .25rem 1rem; }
+  .slotlist li { display: flex; gap: .45rem; align-items: center; font-size: .92rem; }
+  .busy-btn { opacity: .7; cursor: progress; }
   /* meter */
   .meter { position: relative; height: 1.4rem; background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
   .meter .fill { position: absolute; inset: 0 auto 0 0; background: var(--muted); width: 0; transition: width .3s; }
   .meter .fill.in { background: var(--ok); }
   .meter .mark { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--focus); }
-  select#bleList { width: 100%; min-height: 10rem; }
+  select#bleList { width: 100%; overflow-y: hidden; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: .4rem 1.5rem; }
   .field { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .4rem; }
   #log { background: #0d0f11; color: #b9f5c9; font: .85rem/1.4 ui-monospace, Consolas, monospace; height: 9rem; overflow-y: auto;
          padding: .5rem .75rem; border-radius: 5px; border: 1px solid var(--border); white-space: pre-wrap; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   kbd { background: var(--panel2); border: 1px solid var(--border); border-radius: 3px; padding: 0 .3rem; font-size: .85em; }
-  @media (max-width: 720px) {
-    .slot { grid-template-columns: 4.5rem 4.3rem 1.5rem 1fr; }
-    .slot input[type=password] { grid-column: 1 / -1; }
-  }
 </style>
 </head>
 <body>
@@ -70,7 +76,7 @@
   <h1>Hedgerow Configurator</h1>
   <div class="row">
     <label><input type="checkbox" id="soundOn" checked> Sounds</label>
-    <span class="hint" style="margin:0">Keys: <kbd>F6</kbd> next section, <kbd>Enter</kbd> save, <kbd>Esc</kbd> clear / cancel</span>
+    <span class="hint" style="margin:0">Keys: <kbd>Tab</kbd> next control, arrows inside lists, <kbd>Enter</kbd> save, <kbd>Esc</kbd> clear / cancel</span>
   </div>
 </header>
 
@@ -87,6 +93,7 @@
       <span class="status" id="connStatus">Not connected</span>
       <span class="pill" id="modePill">Locked</span>
     </div>
+    <p style="margin:.75rem 0 0">Switch test: <span id="switchStatus" class="status" aria-live="polite">press the switch, the result shows here</span></p>
   </section>
 
   <!-- 2. Fob -->
@@ -105,7 +112,7 @@
     </div>
 
     <div class="field" style="margin-top:1rem">
-      <label for="bleList">Nearby Bluetooth devices (strongest first)</label>
+      <label for="bleList">Nearby Bluetooth devices: the 8 strongest (arrow keys to choose)</label>
       <select id="bleList" size="8" disabled></select>
       <p class="hint">Hold the fob right next to the hub, it should rise to the top. Devices marked iBeacon are matched by their
         beacon ID, which still works when a phone changes its Bluetooth address. Binding is one press. Only if it would wipe
@@ -122,10 +129,38 @@
   <!-- 3. Slots -->
   <section id="secSlots" tabindex="-1" aria-labelledby="hSlots">
     <h2 id="hSlots">3. Passwords (1 to 8 taps)</h2>
-    <p class="hint">Write-only: the hub never sends passwords back. Type in a box and press <kbd>Enter</kbd> to save that slot.
-      Leaving the box empty and saving only changes the colour. Tokens: <code>{ENTER}</code> <code>{TAB}</code>
-      <code>{WAIT:0.5}</code>, for example <code>name{TAB}Password1{ENTER}</code>. Up to 127 characters, US keyboard characters only.</p>
-    <div id="slotsContainer"></div>
+    <p class="hint">Write-only: the hub never sends passwords back. Pick a slot, type, press <kbd>Enter</kbd> to save.
+      Leaving the password empty saves only the name and colour. Up to 127 characters, US keyboard characters only.</p>
+    <form id="progForm" autocomplete="off">
+      <div class="prog">
+        <div class="field"><label for="progSlot">Slot</label><select id="progSlot"></select></div>
+        <div class="field"><label for="progName">Name (shown here only, e.g. Bank)</label>
+          <input type="text" id="progName" maxlength="23" spellcheck="false"></div>
+        <div class="field"><label for="progCol">LED colour while tapping</label>
+          <span class="row"><select id="progCol"></select><span class="swatch" data-for="progCol"></span></span></div>
+      </div>
+      <div class="prog">
+        <div class="field"><label for="progPw">Password or macro</label>
+          <input type="password" id="progPw" maxlength="127" spellcheck="false" autocomplete="off"></div>
+        <div class="field" id="confirmField"><label for="progPw2">Type it again to confirm</label>
+          <input type="password" id="progPw2" maxlength="127" spellcheck="false" autocomplete="off"></div>
+      </div>
+      <label><input type="checkbox" id="showPw"> Show the password while typing (no confirm box needed)</label>
+      <div class="field" style="margin-top:.5rem">
+        <span id="keysLabel" style="font-weight:600;font-size:.92rem">Insert a key</span>
+        <div class="keys" id="keyBtns" role="group" aria-labelledby="keysLabel"></div>
+      </div>
+      <div class="row" style="margin-top:.5rem">
+        <button type="submit" class="primary" id="progSave">Save slot</button>
+        <button type="button" id="pasteBtn">Paste</button>
+        <button type="button" id="copyBtn">Copy</button>
+        <button type="button" id="oskBtn" aria-expanded="false" aria-controls="osk">On-screen keys</button>
+        <button type="button" class="danger" id="progClear">Clear slot</button>
+      </div>
+      <div id="osk" hidden role="group" aria-label="On-screen keys. Arrow keys move, Enter or Space types."></div>
+      <p id="progStatus" aria-live="polite"></p>
+    </form>
+    <ul class="slotlist" id="slotList" aria-label="Slot overview"></ul>
   </section>
 
   <!-- 4. Settings -->
@@ -166,7 +201,7 @@
   <!-- 5. Wipe -->
   <section id="secWipe" tabindex="-1" aria-labelledby="hWipe">
     <h2 id="hWipe">5. Wipe</h2>
-    <p class="hint">Erases every stored password from the hub's memory. Settings and the bound fob are kept.</p>
+    <p class="hint">Erases every stored password and slot name from the hub's memory. Settings and the bound fob are kept.</p>
     <button id="wipeBtn" class="danger" disabled>Wipe all passwords</button>
   </section>
 
@@ -387,15 +422,57 @@ const devices = new Map();   // key -> {id, mac, ib, name, rssi, seen}
 let lastFobRssi = null;
 let slotFlags = "00000000";
 
+// Switch presses reported by the hub, so wiring can be checked from here
+const SWITCH_WHY = {
+  TYPING: "typing that slot", EMPTY_SLOT: "that slot is empty, nothing typed",
+  FOB_OUT_OF_RANGE: "fob out of range, nothing typed", CONFIG_MODE: "nothing is typed while in config mode",
+  TOO_MANY: "more than 8 taps, ignored"
+};
+function onSwitchEvent(ev) {
+  let text;
+  const m = ev.match(/^TAPS:(\d+):(\w+)$/);
+  if (m) text = `${m[1]} tap${m[1] === "1" ? "" : "s"} (${SWITCH_WHY[m[2]] || m[2]})`;
+  else text = { CANCEL: "long press: cancelled", HOLD_CONFIG: "10 second hold: config mode switched",
+                HOLD_RESTART: "tap + 10 second hold: restarting" }[ev] || ev;
+  document.getElementById("switchStatus").textContent = new Date().toLocaleTimeString() + ", " + text;
+  logMsg("Switch: " + text); sInfo();
+}
+
+const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+let settingsTimer = null;
+function settingsSaving() {
+  saveSettingsBtn.disabled = true; saveSettingsBtn.textContent = "Saving…"; saveSettingsBtn.classList.add("busy-btn");
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(() => { settingsSavedDone(); logMsg("No answer from the hub. Check it is still connected."); sErr(); }, 6000);
+}
+function settingsSavedDone() {
+  clearTimeout(settingsTimer);
+  saveSettingsBtn.disabled = !configActive; saveSettingsBtn.textContent = "Save settings"; saveSettingsBtn.classList.remove("busy-btn");
+}
+function settingsSaved() { settingsSavedDone(); }
+
 function handleLine(line) {
   if (line.startsWith("SCAN:")) return onScan(line.slice(5));
   if (line.startsWith("FOBRSSI:")) return onFobRssi(line.slice(8));
   if (line.startsWith("CFG:")) return onCfg(line.slice(4));
   if (line.startsWith("FOB:")) { const f = line.slice(4); document.getElementById("fobId").textContent = f === "NONE" ? "none" : f; return; }
   if (line.startsWith("SLOTS:")) { slotFlags = line.slice(6); renderSlotFlags(); return; }
-  if (line.startsWith("SCOL:")) { const [, i, c] = line.split(":"); setColourSelect(document.getElementById("scol_" + i), parseInt(c, 16)); return; }
+  if (line.startsWith("SCOL:")) {
+    const [, i, c] = line.split(":"); slotCols[+i] = hex6(parseInt(c, 16));
+    if (+progSlot.value === +i && !pendingSave) setColourSelect(progCol, parseInt(c, 16));
+    renderSlotFlags(); return;
+  }
+  if (line.startsWith("SNAME:")) {
+    const m = line.match(/^SNAME:(\d):(.*)$/); if (!m) return;
+    slotNames[+m[1]] = m[2];
+    if (+progSlot.value === +m[1] && document.activeElement !== progName) progName.value = m[2];
+    renderSlotFlags(); return;
+  }
+  if (line.startsWith("EVENT:")) return onSwitchEvent(line.slice(6));
   if (line.startsWith("HELLO:")) { helloSeen = true; logMsg("Hub found, firmware " + line.split(":")[2] + "."); const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
 
+  if (onSaveStatus(line)) { logMsg("< " + (FRIENDLY[line] || line)); return; }
+  if (line === "STATUS:SETTINGS_SAVED") settingsSaved();
   if (line.startsWith("STATUS:RESTARTING")) { expectRestart = true; sInfo(); }
   else if (line.startsWith("STATUS:CONFIG_ACTIVE")) { setConfigActive(true); send("GETCFG"); sOk(); }
   else if (line.startsWith("STATUS:CONFIG_EXITED")) { setConfigActive(false); sInfo(); }
@@ -417,7 +494,12 @@ setInterval(() => {
   if (!configActive) return;
   const now = Date.now();
   for (const [k, d] of devices) if (now - d.seen > 15000) devices.delete(k);
-  const sorted = [...devices.values()].sort((a, b) => b.rssi - a.rssi);
+  // Only the 8 strongest are listed (the fob is held next to the hub), so the list never needs
+  // its own scrollbar. A device already chosen stays listed.
+  let sorted = [...devices.values()].sort((a, b) => b.rssi - a.rssi);
+  const chosen = devices.get(bleList.value);
+  sorted = sorted.slice(0, 8);
+  if (chosen && !sorted.includes(chosen)) sorted[7] = chosen;
   const keep = bleList.value;
   const opts = sorted.map(d => {
     const label = `${d.rssi} dBm  ${d.name || "(no name)"}  ${d.ib ? "iBeacon " + d.ib.slice(3, 11) + "…" : d.mac}`;
@@ -482,40 +564,193 @@ function setConfigActive(on) {
   if (!on) { devices.clear(); bleList.length = 0; }
 }
 
-// ---------------------------------------------------------------- slots
-const container = document.getElementById("slotsContainer");
+// ---------------------------------------------------------------- slots: password editor
 const defaultSlotCols = [COLOURS.GREEN, COLOURS.BLUE, COLOURS.YELLOW, COLOURS.PURPLE, COLOURS.TEAL, COLOURS.ORANGE, COLOURS.PINK, COLOURS.WHITE];
-for (let i = 0; i < 8; i++) {
-  const f = document.createElement("form");
-  f.className = "slot";
-  f.innerHTML = `
-    <label for="spwd_${i}">${i + 1} tap${i ? "s" : ""}</label>
-    <span class="pill" id="sflag_${i}">empty</span>
-    <span class="swatch" data-for="scol_${i}"></span>
-    <select id="scol_${i}" aria-label="Colour for ${i + 1} taps" disabled></select>
-    <input type="password" id="spwd_${i}" maxlength="127" autocomplete="off" spellcheck="false"
-           placeholder="Type new password, Enter to save" disabled>
-    <button type="submit" disabled>Save</button>
-    <button type="button" class="danger" id="sclr_${i}" disabled>Clear</button>`;
-  container.appendChild(f);
-  fillColourSelect(document.getElementById(`scol_${i}`), defaultSlotCols[i]);
-  f.addEventListener("submit", ev => { ev.preventDefault(); saveSlot(i); });
-  armTwoStep(document.getElementById(`sclr_${i}`), "Press again to clear", () => send(`SETSLOT:${i}:${document.getElementById(`scol_${i}`).value}:`));
-}
+const slotNames = Array(8).fill("");
+const slotCols = defaultSlotCols.map(hex6);
+const progSlot = document.getElementById("progSlot"), progName = document.getElementById("progName");
+const progCol = document.getElementById("progCol"), progPw = document.getElementById("progPw"), progPw2 = document.getElementById("progPw2");
+const progSave = document.getElementById("progSave"), progStatus = document.getElementById("progStatus");
+const showPw = document.getElementById("showPw"), confirmField = document.getElementById("confirmField");
+const tapsText = i => `${i + 1} tap${i ? "s" : ""}`;
+fillColourSelect(progCol, defaultSlotCols[0]);
+for (let i = 0; i < 8; i++) progSlot.add(new Option(tapsText(i), i));
+
+function setProgStatus(text, kind) { progStatus.textContent = text; progStatus.className = kind || ""; }
+
 function renderSlotFlags() {
+  const keep = progSlot.value;
   for (let i = 0; i < 8; i++) {
-    const p = document.getElementById("sflag_" + i), set = slotFlags[i] === "1";
-    p.textContent = set ? "saved" : "empty"; p.className = "pill " + (set ? "ok" : "");
+    progSlot.options[i].textContent = `${tapsText(i)} · ${slotNames[i] || "no name"} · ${slotFlags[i] === "1" ? "saved" : "empty"}`;
+  }
+  progSlot.value = keep;
+  const list = document.getElementById("slotList");
+  list.textContent = "";
+  for (let i = 0; i < 8; i++) {
+    const li = document.createElement("li"), sw = document.createElement("span"), t = document.createElement("span"), p = document.createElement("span");
+    sw.className = "swatch"; sw.style.background = swatchCss(parseInt(slotCols[i], 16));
+    t.textContent = `${tapsText(i)}: ${slotNames[i] || "no name"}`;
+    p.className = "pill " + (slotFlags[i] === "1" ? "ok" : ""); p.textContent = slotFlags[i] === "1" ? "saved" : "empty";
+    li.append(sw, t, p); list.appendChild(li);
   }
 }
-function saveSlot(i) {
-  const pw = document.getElementById(`spwd_${i}`), col = document.getElementById(`scol_${i}`).value;
-  const text = pw.value;
-  if (/[^\x20-\x7E]/.test(text)) { logMsg(`Slot ${i + 1}: only plain US keyboard characters can be typed by the hub.`); sErr(); return; }
-  if (text === "") send(`SETCOL:${i}:${col}`);
-  else send(`SETSLOT:${i}:${col}:${text}`);
-  pw.value = "";
+// Load the chosen slot's name and colour into the editor (password boxes always start empty)
+function loadSlot() {
+  const i = +progSlot.value;
+  progName.value = slotNames[i];
+  setColourSelect(progCol, parseInt(slotCols[i], 16));
+  progPw.value = progPw2.value = "";
 }
+progSlot.addEventListener("change", () => { loadSlot(); setProgStatus(""); });
+
+// Show / hide password. Hidden needs a matching confirm box; shown does not.
+showPw.checked = localStorage.getItem("hedgerowShowPw") === "on";
+function applyShowPw() {
+  progPw.type = showPw.checked ? "text" : "password";
+  confirmField.hidden = showPw.checked;
+  localStorage.setItem("hedgerowShowPw", showPw.checked ? "on" : "off");
+}
+showPw.addEventListener("change", applyShowPw);
+applyShowPw();
+
+// Inserting keys, on-screen keys and paste go into whichever password box was used last
+let lastPwBox = progPw;
+[progPw, progPw2].forEach(b => b.addEventListener("focus", () => lastPwBox = b));
+function insertText(text) {
+  const b = confirmField.hidden ? progPw : lastPwBox;
+  if (b.value.length + text.length > 127) { setProgStatus("That would make it longer than 127 characters.", "bad"); sErr(); return false; }
+  const st = b.selectionStart ?? b.value.length, en = b.selectionEnd ?? b.value.length;
+  b.setRangeText(text, st, en, "end");
+  return true;
+}
+
+const KEY_TOKENS = ["ENTER", "TAB", "ESC", "BKSP", "DEL", "SPACE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "WAIT:1"];
+const keyBtns = document.getElementById("keyBtns");
+for (const k of KEY_TOKENS) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = "{" + k + "}";
+  b.title = k.startsWith("WAIT") ? "Pause 1 second (edit the number for other lengths, up to 10)" : "Press the " + k + " key";
+  b.addEventListener("click", () => { if (insertText("{" + k + "}")) { setProgStatus(`Added {${k}}`); sInfo(); } });
+  keyBtns.appendChild(b);
+}
+
+// Paste / copy (Ctrl+V and Ctrl+C also work in the boxes)
+document.getElementById("pasteBtn").addEventListener("click", async () => {
+  try { const t = (await navigator.clipboard.readText()).replace(/[\r\n]+/g, ""); if (t && insertText(t)) { setProgStatus("Pasted."); sInfo(); } }
+  catch (e) { setProgStatus("The browser blocked pasting. Click in the box and press Ctrl+V instead.", "bad"); sErr(); }
+});
+document.getElementById("copyBtn").addEventListener("click", async () => {
+  const b = confirmField.hidden ? progPw : lastPwBox;
+  try { await navigator.clipboard.writeText(b.value); setProgStatus("Copied. Remember the clipboard now holds this text."); sInfo(); }
+  catch (e) { setProgStatus("The browser blocked copying. Select the text and press Ctrl+C instead.", "bad"); sErr(); }
+});
+
+// On-screen keys: one Tab stop, arrow keys move, Enter or Space types
+const OSK_ROWS = ["`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./"];
+const SHIFTED = { "`": "~", "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
+  "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?" };
+const osk = document.getElementById("osk");
+let oskShift = false;
+const oskKeys = [];
+function oskKey(label, cls, fn) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = label; b.tabIndex = -1; if (cls) b.className = cls;
+  b.addEventListener("click", fn); osk.appendChild(b); oskKeys.push(b); return b;
+}
+let shiftBtn;
+function setShift(on) {
+  oskShift = on; shiftBtn.classList.toggle("on", on); shiftBtn.setAttribute("aria-pressed", on);
+  for (const b of oskKeys) if (b.dataset.ch) b.textContent = on ? (SHIFTED[b.dataset.ch] || b.dataset.ch.toUpperCase()) : b.dataset.ch;
+}
+OSK_ROWS.forEach((row, r) => {
+  for (const ch of row) {
+    const b = oskKey(ch, "", () => { insertText(b.textContent); if (oskShift) setShift(false); });
+    b.dataset.ch = ch;
+  }
+  if (r === 2) oskKey("Backspace", "wide", () => {
+    const bx = confirmField.hidden ? progPw : lastPwBox, st = bx.selectionStart, en = bx.selectionEnd;
+    if (st !== en) bx.setRangeText("", st, en, "end"); else if (st > 0) bx.setRangeText("", st - 1, st, "end");
+  });
+  if (r === 3) { shiftBtn = oskKey("Shift", "wide", () => setShift(!oskShift)); oskKey("Space", "", () => insertText(" ")); }
+});
+oskKeys[0].tabIndex = 0;
+osk.addEventListener("keydown", e => {
+  const cur = document.activeElement, i = oskKeys.indexOf(cur);
+  if (i < 0 || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  let next = cur;
+  if (e.key === "ArrowLeft") next = oskKeys[Math.max(0, i - 1)];
+  else if (e.key === "ArrowRight") next = oskKeys[Math.min(oskKeys.length - 1, i + 1)];
+  else if (e.key === "Home") next = oskKeys[0];
+  else if (e.key === "End") next = oskKeys[oskKeys.length - 1];
+  else {   // up/down: closest key in the row above/below
+    const r0 = cur.getBoundingClientRect(), cx = r0.left + r0.width / 2, down = e.key === "ArrowDown";
+    let best = null, bestScore = Infinity;
+    for (const b of oskKeys) {
+      const rb = b.getBoundingClientRect(), dy = rb.top - r0.top;
+      if (down ? dy <= 2 : dy >= -2) continue;
+      const score = Math.abs(dy) * 1000 + Math.abs(rb.left + rb.width / 2 - cx);
+      if (score < bestScore) { bestScore = score; best = b; }
+    }
+    if (best) next = best;
+  }
+  cur.tabIndex = -1; next.tabIndex = 0; next.focus();
+});
+const oskBtn = document.getElementById("oskBtn");
+oskBtn.addEventListener("click", () => {
+  osk.hidden = !osk.hidden;
+  oskBtn.setAttribute("aria-expanded", !osk.hidden);
+  if (!osk.hidden) (oskKeys.find(b => b.tabIndex === 0) || oskKeys[0]).focus();
+});
+
+// Saving: show "Saving…" until the hub confirms every part (name, password, colour)
+let pendingSave = null;   // { slot, waiting: Set of STATUS lines, timer }
+function startSave(slot, cmds, waits, doneText) {
+  pendingSave = { slot, waiting: new Set(waits), doneText,
+    timer: setTimeout(() => finishSave("No answer from the hub. Check it is still connected, then try again.", "bad"), 6000) };
+  progSave.disabled = true; progSave.textContent = "Saving…"; progSave.classList.add("busy-btn");
+  setProgStatus(`Saving slot ${slot + 1}…`, "busy");
+  cmds.forEach(c => send(c));
+}
+function finishSave(text, kind) {
+  if (!pendingSave) return;
+  clearTimeout(pendingSave.timer); pendingSave = null;
+  progSave.disabled = !configActive; progSave.textContent = "Save slot"; progSave.classList.remove("busy-btn");
+  setProgStatus(text, kind);
+  if (kind === "ok") sOk(); else sErr();
+}
+function onSaveStatus(line) {
+  if (!pendingSave) return false;
+  if (line.startsWith("ERR:")) { finishSave("Not saved: " + (FRIENDLY[line] || line), "bad"); return true; }
+  pendingSave.waiting.delete(line);
+  if (pendingSave.waiting.size === 0) finishSave(pendingSave.doneText, "ok");
+  return true;
+}
+
+document.getElementById("progForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  if (!configActive || pendingSave) return;
+  const i = +progSlot.value, n = i + 1, pw = progPw.value, col = progCol.value, name = progName.value.trim();
+  if (/[^\x20-\x7E]/.test(pw)) { setProgStatus("Only plain US keyboard characters can be typed by the hub.", "bad"); sErr(); return; }
+  if (/[^\x20-\x7E]/.test(name)) { setProgStatus("The name can only use plain keyboard characters.", "bad"); sErr(); return; }
+  if (pw && !confirmField.hidden && pw !== progPw2.value) {
+    setProgStatus("The two password boxes don't match. Nothing was saved.", "bad"); sErr(); progPw2.focus(); return;
+  }
+  const cmds = [], waits = [];
+  if (name !== slotNames[i]) { cmds.push(`SETNAME:${i}:${name}`); waits.push(`STATUS:SLOT_${n}_NAME_SAVED`); }
+  if (pw) { cmds.push(`SETSLOT:${i}:${col}:${pw}`); waits.push(`STATUS:SLOT_${n}_SAVED`); }
+  else if (col !== slotCols[i]) { cmds.push(`SETCOL:${i}:${col}`); waits.push(`STATUS:SLOT_${n}_COLOUR_SAVED`); }
+  if (!cmds.length) { setProgStatus("Nothing changed. Type a password, or change the name or colour."); sInfo(); return; }
+  progPw.value = progPw2.value = "";
+  startSave(i, cmds, waits, `Slot ${n} saved${pw ? "" : " (name and colour)"}.`);
+});
+armTwoStep(document.getElementById("progClear"), "Press again to clear this slot", () => {
+  const i = +progSlot.value;
+  progPw.value = progPw2.value = "";
+  startSave(i, [`SETSLOT:${i}:${progCol.value}:`, `SETNAME:${i}:`],
+    [`STATUS:SLOT_${i + 1}_CLEARED`, `STATUS:SLOT_${i + 1}_NAME_SAVED`], `Slot ${i + 1} cleared.`);
+});
+renderSlotFlags();
 
 // Two-press confirm for destructive buttons (no pop-up dialogs). Esc or moving away cancels.
 let pendingConfirm = null;
@@ -583,23 +818,17 @@ document.getElementById("settingsForm").addEventListener("submit", ev => {
   const payload = [g("rssi"), g("debounce"), g("tapGap"), g("cancelHold"), g("typeDelay"),
     Math.round(parseFloat(g("autoLock")) * 1000), document.getElementById("idleOn").checked ? 1 : 0,
     g("idleColour"), g("cancelColour"), g("awayColour"), g("osType")].join(",");
+  settingsSaving();
   send("SETCFG:" + payload);
 });
 
-// ---------------------------------------------------------------- keyboard: F6 sections, Esc
-const sections = [...document.querySelectorAll("main > section")];
+// ---------------------------------------------------------------- keyboard: Esc
+// (F6 is left to the browser. Tab and Shift+Tab move through the page, arrow keys inside lists.)
 document.addEventListener("keydown", e => {
-  if (e.key === "F6") {
-    e.preventDefault();
-    const cur = sections.findIndex(s => s.contains(document.activeElement));
-    const next = (cur + (e.shiftKey ? -1 : 1) + sections.length) % sections.length;
-    const s = sections[cur < 0 ? 0 : next];
-    const first = s.querySelector("button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex='0']");
-    (first || s).focus();
-  } else if (e.key === "Escape") {
+  if (e.key === "Escape") {
     const a = document.activeElement;
     if (pendingConfirm) { pendingConfirm(); sInfo(); }
-    else if (a && a.type === "password" && a.value) a.value = "";
+    else if (a && (a === progPw || a === progPw2) && a.value) a.value = "";
     else if (a && a !== document.body) a.blur();
   }
 });
