@@ -52,8 +52,25 @@
   #osk button { padding: .45rem 0; font: 1rem ui-monospace, Consolas, monospace; }
   #osk button.wide { grid-column: span 2; font-family: inherit; font-size: .85rem; }
   #osk button.on { background: var(--accent); color: var(--accent-text); }
+  .warnbox { margin: .75rem 0 0; padding: .6rem .8rem; border: 1px solid var(--warn); border-radius: 6px; color: var(--warn); font-weight: 600; }
+  h3 { font-size: 1rem; margin: 1.1rem 0 .4rem; }
+  .practice { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .4rem 1.25rem; }
+  #practiceText { width: 100%; min-height: 6rem; font: .95rem ui-monospace, Consolas, monospace; tab-size: 4;
+                  color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; padding: .4rem .55rem; }
+  .tabs { display: flex; gap: .4rem; align-items: center; max-width: 900px; margin: .75rem auto 0; padding: 0 1.25rem; }
+  .tabs [role=tab] { padding: .45rem 1.1rem; border-radius: 6px 6px 0 0; }
+  .tabs [role=tab][aria-selected=true] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .hubrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0; margin: .5rem 0 1rem; }
+  .hubbox { width: 9rem; height: 6rem; border-radius: 1.4rem; background: #2c3138; border: 2px solid #4a515a; display: flex;
+            flex-direction: column; align-items: center; justify-content: center; gap: .5rem; box-shadow: inset 0 -6px 12px rgba(0,0,0,.35); }
+  .hubled { width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #111; border: 2px solid #555; transition: background .08s, box-shadow .08s; }
+  .hubname { font-size: .8rem; color: var(--muted); letter-spacing: .08em; }
+  .cord { width: 7rem; height: 3rem; } .cord path { fill: none; stroke: #6b7380; stroke-width: 5; stroke-linecap: round; }
+  .bigswitch { width: 7.5rem; height: 7.5rem; border-radius: 50%; font-size: 1.1rem; background: #3a6ea5; color: #fff; border: 4px solid #26496e;
+               box-shadow: 0 6px 0 #1b3550; margin-right: 1.5rem; user-select: none; touch-action: none; }
+  .bigswitch.down { transform: translateY(5px); box-shadow: 0 1px 0 #1b3550; background: #4b86c4; }
   .kbsw { display: flex; align-items: center; gap: .9rem; margin-top: .75rem; padding: .6rem .8rem; border: 1px dashed var(--border); border-radius: 8px; }
-  .kbsw .dot { width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--panel2); border: 2px solid var(--border); flex: none; transition: background .1s; }
+  .kbsw.plain { border: 0; } .kbsw .dot { width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--panel2); border: 2px solid var(--border); flex: none; transition: background .1s; }
   .kbsw .dot.down { background: var(--accent); border-color: var(--accent); }
   .kbsw .dot.cancel { background: var(--danger); border-color: var(--danger); }
   .kbsw .dot.config { background: var(--ok); border-color: var(--ok); }
@@ -87,7 +104,14 @@
   </div>
 </header>
 
+<nav class="tabs" role="tablist" aria-label="Page">
+  <button role="tab" id="tabSetup" aria-selected="true" aria-controls="viewSetup">Setup</button>
+  <button role="tab" id="tabTest" aria-selected="false" aria-controls="viewTest" tabindex="-1">Test</button>
+  <span class="hint" id="simBar" hidden style="margin:0 0 0 auto">Simulated hub:
+    <label><input type="checkbox" id="simFob" checked> fob nearby</label></span>
+</nav>
 <main>
+<div id="viewSetup" role="tabpanel" aria-labelledby="tabSetup">
   <!-- 1. Connection -->
   <section id="secConnect" tabindex="-1" aria-labelledby="hConnect">
     <h2 id="hConnect">1. Connect</h2>
@@ -95,36 +119,13 @@
       hold the switch for 10 seconds (LED turns steady green) to allow changes.</p>
     <div class="row">
       <button id="connectBtn" class="primary" autofocus>Connect to hub</button>
+      <button id="simBtn" title="Try every screen without a hub plugged in">Use simulated hub</button>
       <button id="disconnectBtn" disabled>Finish and disconnect</button>
       <button id="restartBtn" disabled title="Same as a tap then a 10 second hold">Restart hub</button>
       <span class="status" id="connStatus">Not connected</span>
       <span class="pill" id="modePill">Locked</span>
     </div>
-    <p style="margin:.75rem 0 0">Switch test: <span id="switchStatus" class="status" aria-live="polite">press the switch, the result shows here</span></p>
-    <div class="row" style="margin-top:.5rem">
-      <label for="testTaps">Pretend switch</label>
-      <select id="testTaps" aria-label="Number of taps">
-        <option value="1">1 tap</option><option value="2">2 taps</option><option value="3">3 taps</option><option value="4">4 taps</option>
-        <option value="5">5 taps</option><option value="6">6 taps</option><option value="7">7 taps</option><option value="8">8 taps</option>
-      </select>
-      <label for="testDelay">after</label>
-      <select id="testDelay" aria-label="Countdown before pressing">
-        <option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option>
-      </select>
-      <button id="testPressBtn" disabled>Test press</button>
-      <button id="testHoldBtn" disabled title="Holds for 2 seconds, like a cancel">Test hold (cancel)</button>
-    </div>
-    <div class="kbsw" aria-live="polite">
-      <div class="dot" id="kbDot" aria-hidden="true"></div>
-      <div class="count" id="kbCount" title="Taps counted">0</div>
-      <div><strong id="kbStage">Backslash key = switch</strong><br>
-        <span class="hint" id="kbHint" style="margin:0">Press or hold <kbd>\</kbd> anywhere on this page except in a text box. Tap 1 to 8 times,
-          hold for cancel, hold 10 s for config mode, or tap then hold 10 s to restart. Nothing types while in config mode;
-          use Test press below to test typing.</span></div>
-    </div>
-    <p class="hint">Test press acts exactly like the real switch, so it types for real if the fob is in range. After pressing, click into
-      the box you want typed into before the countdown ends. Config mode is paused for the test and comes back by itself.
-      <kbd>Esc</kbd> stops the countdown.</p>
+    <p id="fwWarn" class="warnbox" hidden role="alert"></p>
   </section>
 
   <!-- 2. Fob -->
@@ -236,7 +237,64 @@
     <button id="wipeBtn" class="danger" disabled>Wipe all passwords</button>
   </section>
 
-  <!-- 6. Log -->
+</div>
+
+<div id="viewTest" role="tabpanel" aria-labelledby="tabTest" hidden>
+  <section id="secHub" aria-labelledby="hHub">
+    <h2 id="hHub">Try the switch</h2>
+    <p id="testNote" class="hint">Connect to the hub (or use the simulated hub) on the Setup page first.</p>
+    <p id="testswOff" class="warnbox" hidden>This hub's firmware has the test switch turned off, so the on-screen button and the <kbd>\</kbd> key can't press it.
+      Only the real switch works.</p>
+    <div class="hubrow">
+      <div class="hubbox" aria-label="Hub">
+        <div class="hubled" id="hubLed" role="img" aria-label="Hub LED: off"></div>
+        <div class="hubname">Hedgerow</div>
+      </div>
+      <svg class="cord" viewBox="0 0 160 60" aria-hidden="true" preserveAspectRatio="none"><path d="M0 30 C 50 0, 90 60, 160 30" /></svg>
+      <button id="bigSwitch" class="bigswitch" aria-describedby="switchHelp">Switch</button>
+      <div class="kbsw" aria-live="polite">
+        <div class="count" id="kbCount" title="Taps counted">0</div>
+        <div><strong id="kbStage">Ready</strong><br>
+          <span class="hint" style="margin:0">Last result: <span id="switchStatus">nothing yet</span></span></div>
+      </div>
+    </div>
+    <p class="hint" id="switchHelp">Click and hold the Switch button, press <kbd>Space</kbd> on it, or press <kbd>\</kbd> anywhere outside a text box.
+      Tap 1 to 8 times to type that slot. Hold 2 s to cancel (red), 10 s for config mode (green), or tap then hold 10 s to restart (yellow).
+      The LED shows what the hub's LED is doing. Config mode is paused while you are on this page so typing works.</p>
+    <div class="row"><label for="practiceTarget">Typing goes into</label>
+      <select id="practiceTarget"><option value="login">the Username box</option><option value="text">the text box</option></select></div>
+  </section>
+
+  <section id="secPractice" aria-labelledby="hPractice">
+    <h2 id="hPractice">Practice fields</h2>
+    <p class="hint">Pretend website fields. {TAB} moves from Username to Password, {ENTER} presses Confirm.
+      In the text box, Tab and Enter show as an indent and a new line.</p>
+    <form id="practiceForm" autocomplete="off" class="practice">
+      <div class="field"><label for="practiceUser">Username</label><input type="text" id="practiceUser" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><label for="practicePass">Password</label><input type="password" id="practicePass" spellcheck="false" autocomplete="off"></div>
+      <div class="field" style="justify-content:flex-end"><button type="submit" id="practiceConfirm">Confirm</button></div>
+    </form>
+    <div class="row"><label><input type="checkbox" id="practiceShow"> Show the practice password</label>
+      <button type="button" id="practiceClear">Clear practice boxes</button></div>
+    <p id="practiceResult" class="status" aria-live="polite"></p>
+    <div class="field"><label for="practiceText">Text box</label><textarea id="practiceText" spellcheck="false"></textarea></div>
+  </section>
+
+  <section id="secExternal" aria-labelledby="hExternal">
+    <h2 id="hExternal">Test in another window</h2>
+    <p class="hint">Press Test press, then click into the box you want typed into (in any program) before the countdown ends.
+      <kbd>Esc</kbd> stops the countdown.</p>
+    <div class="row">
+      <label for="testTaps">Slot</label><select id="testTaps"></select>
+      <label for="testDelay">after</label>
+      <select id="testDelay"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select>
+      <button id="testPressBtn" disabled>Test press</button>
+      <button id="testHoldBtn" disabled title="Holds for 2 seconds, like a cancel">Test hold (cancel)</button>
+    </div>
+  </section>
+</div>
+
+  <!-- Log -->
   <section id="secLog" tabindex="-1" aria-labelledby="hLog">
     <h2 id="hLog">Messages</h2>
     <div id="log" role="log" aria-live="polite" tabindex="0"></div>
@@ -367,7 +425,7 @@ async function startSession() {
   connected = true;
   setConnected();
   readLoop();
-  helloSeen = false;
+  helloSeen = false; fwProto = null; fwTestSw = null;
   setTimeout(() => {
     if (connected && !helloSeen) { logMsg("The hub isn't answering. Check you picked the hub's port, or unplug it, plug it back in and press Connect."); sErr(); }
   }, 3000);
@@ -393,6 +451,7 @@ async function disconnect() {
   try { writer && writer.releaseLock(); } catch (e) {}
   try { await withTimeout(port.close(), 2000); } catch (e) {}
   port = writer = reader = null; lastPortInfo = null; setConfigActive(false); setConnected();
+  document.getElementById("simBar").hidden = true; pausedConfig = false;
   btn.textContent = "Finish and disconnect";
   disconnecting = false;
   logMsg("Finished. The hub is back to normal use and can be unplugged."); sOk();
@@ -448,6 +507,160 @@ if ("serial" in navigator) navigator.serial.addEventListener("connect", async ev
   } catch (e) { logMsg("Could not reopen the hub: " + e.message + ". Press Connect."); }
 });
 
+// ---------------------------------------------------------------- simulated hub (no device needed)
+// Speaks the same serial lines as the real firmware, so every part of the page can be tried.
+// Its "typing" goes into this page's practice fields. Nothing is stored: it resets when the page reloads.
+function createSimHub() {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const st = {
+    cfg: [-62, 50, 400, 2000, 80, 8000, 0, 0x0A0A0A, 0x500000, 0x280A00, 0],
+    fob: "", slots: Array(8).fill(""), names: Array(8).fill(""),
+    cols: [0x003C00, 0x000050, 0x3C3C00, 0x320064, 0x003C3C, 0x782800, 0x500028, 0x3C3C3C],
+    config: false, led: -1, timers: [], busy: false
+  };
+  let ctl = null, open = false, rDone = false, stream = null;
+  const out = text => { if (ctl && open) try { ctl.enqueue(enc.encode(text + "\n")); } catch (e) {} };
+  const later = (ms, fn) => st.timers.push(setTimeout(fn, ms));
+  const fobNear = () => document.getElementById("simFob").checked;
+  const inRange = () => st.fob !== "" && fobNear();
+  const hex = n => n.toString(16).toUpperCase().padStart(6, "0");
+  function led(c) { if (c !== st.led) { st.led = c; out("LED:" + hex(c)); } }
+  function idleLed() { led(st.config ? 0x003C00 : !inRange() ? st.cfg[9] : st.cfg[6] ? st.cfg[7] : 0); }
+  function sendCfg() {
+    out("PROTO:3"); out("TESTSW:1"); out("LED:" + hex(Math.max(st.led, 0)));
+    const c = st.cfg;
+    out(`CFG:${c[0]},${c[1]},${c[2]},${c[3]},${c[4]},${c[5]},${c[6]},0x${hex(c[7])},0x${hex(c[8])},0x${hex(c[9])},${c[10]}`);
+    out("FOB:" + (st.fob || "NONE"));
+    out("SLOTS:" + st.slots.map(x => x ? "1" : "0").join(""));
+    st.cols.forEach((c, i) => out(`SCOL:${i}:0x${hex(c)}`));
+    st.names.forEach((n, i) => out(`SNAME:${i}:${n}`));
+  }
+  // Type a slot into whatever has focus on this page, with the hub's tokens
+  async function typeSlot(text) {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    let i = 0;
+    while (i < text.length) {
+      if (!inRange()) break;
+      const el = document.activeElement;
+      const isBox = el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
+      const put = t => { if (isBox) { el.setRangeText(t, el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } };
+      let m;
+      if (text[i] === "{" && (m = text.slice(i).match(/^\{([A-Za-z]+(?::[\d.]+)?)\}/))) {
+        const k = m[1].toUpperCase();
+        if (k === "ENTER") { if (el && el.tagName === "TEXTAREA") put("\n"); else if (el && el.form) el.form.requestSubmit(); }
+        else if (k === "TAB") {
+          if (el && el.tagName === "TEXTAREA") put("\t");
+          else { const f = [...document.querySelectorAll("#viewTest input, #viewTest textarea, #viewTest button, #viewTest select")].filter(x => !x.disabled && x.offsetParent);
+                 const n = f[f.indexOf(el) + 1]; if (n) n.focus(); }
+        }
+        else if (k === "SPACE") put(" ");
+        else if (k === "BKSP" && isBox) { const p = el.selectionStart; if (p > 0) el.setRangeText("", p - 1, p, "end"); }
+        else if (k.startsWith("WAIT:")) await wait(Math.min(10, parseFloat(k.slice(5)) || 0) * 1000);
+        else if (!["ESC", "DEL", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END"].includes(k)) put(m[0]);
+        i += m[0].length;
+      } else { put(text[i]); i++; }
+      await wait(st.cfg[4]);
+    }
+  }
+  // Act out a gesture like the firmware does: taps, then an optional hold on the last press
+  function gesture(line) {
+    const n = line.match(/^\\+/)[0].length, holdS = parseInt(line.slice(n)) || 0;
+    if (holdS && (holdS < 1 || holdS > 15)) { out("ERR:TEST_SWITCH_HOLD_1_TO_15_S"); return; }
+    out(`STATUS:TEST_SWITCH:${n}_PRESS${n === 1 ? "" : "ES"}` + (holdS ? `:LAST_HELD_${holdS}s` : ""));
+    if (st.busy) return;
+    st.busy = true;
+    const taps = holdS ? n - 1 : n;
+    let t = 0;
+    for (let k = 0; k < taps; k++) { const c = st.config ? 0x003C00 : !inRange() ? st.cfg[9] : st.cols[Math.min(k, 7)]; later(t, () => led(c)); t += 250; later(t - 100, idleLed); }
+    if (holdS) {
+      later(t, () => led(st.cfg[8])); t += holdS * 1000;
+      if (holdS >= 10 && taps <= 1) later(t - 1, () => led(taps ? 0x3C3C00 : 0x003C00));
+    }
+    later(t + (holdS ? 50 : st.cfg[2]), async () => {
+      if (holdS >= 10 && taps === 0) { st.config = !st.config; out("EVENT:HOLD_CONFIG"); out(st.config ? "STATUS:CONFIG_ACTIVE:SWITCH" : "STATUS:CONFIG_EXITED:SWITCH"); }
+      else if (holdS >= 10 && taps === 1) { out("EVENT:HOLD_RESTART"); out("STATUS:RESTARTING:SWITCH"); st.config = false; later(600, () => out("STATUS:CONFIG_EXITED:RESTART")); }
+      else if (holdS) out("EVENT:CANCEL");
+      else {
+        const why = st.config ? "CONFIG_MODE" : !inRange() ? "FOB_OUT_OF_RANGE" : taps > 8 ? "TOO_MANY" : !st.slots[taps - 1] ? "EMPTY_SLOT" : "TYPING";
+        out(`EVENT:TAPS:${taps}:${why}`);
+        if (why === "TYPING") { led(st.cols[taps - 1]); await typeSlot(st.slots[taps - 1]); }
+      }
+      st.busy = false; idleLed();
+    });
+  }
+  function command(cmd) {
+    if (cmd === "HELLO") return out("HELLO:HEDGEROW:simulated");
+    if (cmd === "RESTART") { out("STATUS:RESTARTING:USB"); st.config = false; return later(600, () => { out("STATUS:CONFIG_EXITED:RESTART"); idleLed(); }); }
+    if (cmd.startsWith("\\")) return gesture(cmd);
+    if (cmd === "ENTER_CONFIG") {
+      if (st.config) return out("STATUS:CONFIG_ACTIVE:ALREADY");
+      if (st.fob === "" || inRange()) { st.config = true; out("STATUS:CONFIG_ACTIVE:USB"); return idleLed(); }
+      return out("ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S");
+    }
+    if (!st.config) return out("ERR:NOT_IN_CONFIG_MODE");
+    if (cmd === "EXIT_CONFIG") { st.config = false; out("STATUS:CONFIG_EXITED:USB"); return idleLed(); }
+    if (cmd === "GETCFG") return sendCfg();
+    if (cmd === "WIPE") { st.slots.fill(""); st.names.fill(""); out("STATUS:ALL_PASSWORDS_WIPED"); return sendCfg(); }
+    if (cmd.startsWith("REBIND:")) {
+      const keep = st.fob !== "" && inRange();
+      if (!keep) { st.slots.fill(""); st.names.fill(""); }
+      st.fob = cmd.slice(7).toUpperCase();
+      out(keep ? "STATUS:FOB_BOUND:PASSWORDS_KEPT" : "STATUS:FOB_BOUND:PASSWORDS_WIPED"); return sendCfg();
+    }
+    let m;
+    if ((m = cmd.match(/^SETSLOT:(\d):([^:]*):(.*)$/s))) {
+      const i = +m[1]; if (i > 7) return out("ERR:BAD_SLOT");
+      if (!st.fob) return out("ERR:BIND_FOB_FIRST");
+      if (m[3].length > 127) return out("ERR:TOO_LONG_MAX_127");
+      st.cols[i] = parseInt(m[2], 16) & 0xFFFFFF; st.slots[i] = m[3];
+      return later(500, () => { out(`STATUS:SLOT_${i + 1}_${m[3] ? "SAVED" : "CLEARED"}`); sendCfg(); });   // the real hub takes a moment too
+    }
+    if ((m = cmd.match(/^SETCOL:(\d):(.*)$/))) { const i = +m[1]; st.cols[i] = parseInt(m[2], 16) & 0xFFFFFF; out(`STATUS:SLOT_${i + 1}_COLOUR_SAVED`); return sendCfg(); }
+    if ((m = cmd.match(/^SETNAME:(\d):(.*)$/))) { const i = +m[1]; st.names[i] = m[2].trim().replace(/[^\x20-\x7E]/g, "").slice(0, 23); out(`STATUS:SLOT_${i + 1}_NAME_SAVED`); return sendCfg(); }
+    if (cmd.startsWith("SETCFG:")) {
+      const v = cmd.slice(7).split(",").map(x => parseInt(x));
+      if (v.length !== 11 || v.some(isNaN)) return out("ERR:SETCFG_NEEDS_11_VALUES");
+      st.cfg = v; out("STATUS:SETTINGS_SAVED"); idleLed(); return sendCfg();
+    }
+    out("ERR:UNKNOWN_COMMAND");
+  }
+  // Fake nearby devices and fob signal while in config mode
+  const ticker = setInterval(() => {
+    if (!open || !st.config) return;
+    const near = fobNear(), jitter = () => Math.round(Math.random() * 4 - 2);
+    out(`SCAN:C0:FF:EE:00:00:01||HEDGEROW SIM|${(near ? -48 : -88) + jitter()}`);
+    out(`SCAN:5A:11:22:33:44:55||Neighbour's headphones|${-80 + jitter()}`);
+    out(`SCAN:7B:66:77:88:99:AA||(no name)|${-86 + jitter()}`);
+    if (st.fob) out(`FOBRSSI:${(near ? -48 : -88) + jitter()}|${inRange() ? 1 : 0}`);
+  }, 500);
+  document.getElementById("simFob").addEventListener("change", () => { if (open) idleLed(); });
+  let buf = "";
+  return {
+    simulated: true,
+    get readable() {
+      if (!open) return null;
+      if (!stream || rDone) { rDone = false; stream = new ReadableStream({ start(c) { ctl = c; }, cancel() { rDone = true; } }); }
+      return stream;
+    },
+    writable: new WritableStream({ write(chunk) {
+      buf += dec.decode(chunk);
+      let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) setTimeout(() => command(line), 15); }
+    } }),
+    async open() { open = true; setTimeout(idleLed, 50); },
+    async setSignals() {},
+    async close() { open = false; st.timers.forEach(clearTimeout); clearInterval(ticker); try { ctl && ctl.close(); } catch (e) {} },
+    getInfo() { return {}; }
+  };
+}
+document.getElementById("simBtn").addEventListener("click", async () => {
+  if (connected) return;
+  port = createSimHub();
+  await port.open();
+  document.getElementById("simBar").hidden = false;
+  logMsg("Simulated hub connected. Nothing is sent to a real device. Bind \"HEDGEROW SIM\" in section 2 to begin.");
+  await startSession();
+});
+
 // ---------------------------------------------------------------- incoming lines
 const devices = new Map();   // key -> {id, mac, ib, name, rssi, seen}
 let lastFobRssi = null;
@@ -460,14 +673,19 @@ const SWITCH_WHY = {
   TOO_MANY: "more than 8 taps, ignored"
 };
 // Pretend switch presses (needs firmware with the serial test switch turned on).
-// Config mode blocks typing, so it is paused for the test and resumed after the hub reports the press.
+// Config mode blocks typing, so it is paused for the test and resumed once the hub reports the press.
 let testRun = null;   // { cancel(), gotEvent() }
+let fwProto = null, fwTestSw = null;   // from the hub's PROTO / TESTSW lines (null = not reported = old firmware)
 function setTestButtons() {
-  const busy = !!testRun;
-  document.getElementById("testPressBtn").disabled = !connected || busy;
-  document.getElementById("testHoldBtn").disabled = !connected || busy;
+  const off = !connected || !!testRun || fwTestSw === false;
+  ["testPressBtn", "testHoldBtn"].forEach(id => document.getElementById(id).disabled = off);
+  document.getElementById("bigSwitch").disabled = !connected || fwTestSw === false;
+  document.getElementById("testNote").hidden = connected;
 }
-async function runTest(cmd) {
+// How long the hub needs to act out a gesture, plus a margin (if no EVENT comes back, stop waiting then)
+const gestureMs = (taps, holdS) => 2500 + taps * 400 + cfgTapGap + holdS * 1000;
+
+async function runTest(taps, holdS, countdown, beforePress) {
   if (!connected || testRun) return;
   const status = document.getElementById("switchStatus");
   const resume = configActive;
@@ -476,32 +694,69 @@ async function runTest(cmd) {
   testRun = { cancel() { cancelled = true; }, gotEvent: () => eventSeen() };
   setTestButtons();
   if (resume) send("EXIT_CONFIG");
-  for (let n = +document.getElementById("testDelay").value; n > 0 && !cancelled; n--) {
+  for (let n = countdown; n > 0 && !cancelled; n--) {
     status.textContent = `Click where it should type. Pressing in ${n}…`; sInfo();
     await new Promise(r => setTimeout(r, 1000));
   }
   if (cancelled) status.textContent = "Test cancelled.";
   else {
+    if (beforePress) beforePress();
     status.textContent = "Pressing…";
-    send(cmd);
-    await Promise.race([eventPromise, new Promise(r => setTimeout(r, 25000))]);
+    send("\\".repeat(taps) + (holdS ? holdS : ""));
+    const t0 = Date.now();
+    await Promise.race([eventPromise, new Promise(r => setTimeout(r, gestureMs(taps, holdS)))]);
+    if (Date.now() - t0 >= gestureMs(taps, holdS) - 50)
+      status.textContent = "The hub didn't report the press. If this keeps happening, re-flash the hub with the latest firmware.";
   }
   if (resume && connected) send("ENTER_CONFIG");   // the hub handles this once any typing has finished
   testRun = null; setTestButtons();
 }
-document.getElementById("testPressBtn").addEventListener("click", () => runTest("\\".repeat(+document.getElementById("testTaps").value)));
-document.getElementById("testHoldBtn").addEventListener("click", () => runTest("\\2"));
+const slotOf = id => +document.getElementById(id).value + 1;
+document.getElementById("testPressBtn").addEventListener("click", () => runTest(slotOf("testTaps"), 0, +document.getElementById("testDelay").value));
+document.getElementById("testHoldBtn").addEventListener("click", () => runTest(1, 2, +document.getElementById("testDelay").value));
 
-// Backslash key as the switch. The gesture is timed here (same rules as the hub), shown live,
-// then sent to the hub's serial test switch as one line, e.g. "\\\" = 3 taps, "\\10" = tap then hold 10 s.
-let cfgTapGap = 400, cfgCancelHold = 2000;
+// Practice fields on this page
+const practiceUser = document.getElementById("practiceUser"), practicePass = document.getElementById("practicePass");
+const practiceText = document.getElementById("practiceText"), practiceResult = document.getElementById("practiceResult");
+document.getElementById("practiceShow").addEventListener("change", e => practicePass.type = e.target.checked ? "text" : "password");
+document.getElementById("practiceForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const shown = document.getElementById("practiceShow").checked;
+  practiceResult.textContent = `Confirm pressed. Username: "${practiceUser.value}". Password: ` +
+    (shown ? `"${practicePass.value}"` : `${practicePass.value.length} characters (tick Show to see it)`) + ".";
+  sOk();
+});
+practiceText.addEventListener("keydown", e => {   // Tab in the text box makes an indent instead of moving on
+  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault(); practiceText.setRangeText("\t", practiceText.selectionStart, practiceText.selectionEnd, "end");
+  }
+});
+document.getElementById("practiceClear").addEventListener("click", () => {
+  practiceUser.value = practicePass.value = practiceText.value = ""; practiceResult.textContent = "";
+});
+
+// ---------------------------------------------------------------- the on-screen switch (Test page)
+// Pressed with the big button (mouse, touch, Space/Enter) or the \ key. The gesture is timed here with the
+// hub's own rules and shown live, then sent to the hub's serial test switch as one line,
+// e.g. "\\\" = 3 taps, "\\10" = tap then hold 10 s.
+let cfgTapGap = 400, cfgCancelHold = 2000, cfgCancelColour = 0x500000;
 const kb = { down: false, start: 0, taps: 0, timer: null, tick: null };
-const kbDot = document.getElementById("kbDot"), kbCount = document.getElementById("kbCount"), kbStage = document.getElementById("kbStage");
+const kbCount = document.getElementById("kbCount"), kbStage = document.getElementById("kbStage");
+const bigSwitch = document.getElementById("bigSwitch"), hubLed = document.getElementById("hubLed");
+let hubLedColour = 0, ledOverride = null;   // override = colour the page predicts while you hold the button
+function showLed() {
+  const c = ledOverride ?? hubLedColour;
+  hubLed.style.background = c ? swatchCss(c) : "#111";
+  hubLed.style.boxShadow = c ? `0 0 14px 4px ${swatchCss(c)}` : "none";
+  const name = Object.entries(COLOURS).find(([, v]) => v === c);
+  hubLed.setAttribute("aria-label", "Hub LED: " + (c ? (name ? name[0].replace("_", " ").toLowerCase() : hex6(c)) : "off"));
+}
+const CONFIG_LED = 0x003C00, RESTART_LED = 0x3C3C00;
 function kbHeldStage(ms, priorTaps) {
-  if (ms >= 10000 && priorTaps === 0) return ["config", "Hold: config mode (let go now)"];
-  if (ms >= 10000 && priorTaps === 1) return ["restart", "Tap + hold: restart (let go now)"];
-  if (ms > cfgCancelHold) return ["cancel", `Hold: cancel${priorTaps <= 1 ? ", keep holding to 10 s for " + (priorTaps ? "restart" : "config mode") : ""}`];
-  return ["down", "Pressed"];
+  if (ms >= 10000 && priorTaps === 0) return ["config", "Hold: config mode (let go now)", CONFIG_LED];
+  if (ms >= 10000 && priorTaps === 1) return ["restart", "Tap + hold: restart (let go now)", RESTART_LED];
+  if (ms > cfgCancelHold) return ["cancel", `Hold: cancel${priorTaps <= 1 ? ", keep holding to 10 s for " + (priorTaps ? "restart" : "config mode") : ""}`, cfgCancelColour];
+  return ["down", "Pressed", configActive ? CONFIG_LED : parseInt(slotCols[Math.min(priorTaps, 7)], 16)];
 }
 function kbIsTyping(t) {
   return t && (t.isContentEditable || t.tagName === "TEXTAREA" ||
@@ -510,44 +765,80 @@ function kbIsTyping(t) {
 function kbSend(taps, holdMs) {
   let line = "\\".repeat(Math.min(9, taps + (holdMs ? 1 : 0)));
   if (holdMs) line += Math.min(15, Math.max(Math.ceil(cfgCancelHold / 1000), Math.floor(holdMs / 1000)));
-  if (connected) send(line);
-  else document.getElementById("switchStatus").textContent = "Not connected, the hub did not get that.";
+  if (!connected) { document.getElementById("switchStatus").textContent = "not connected, the hub did not get that"; return; }
+  if (!holdMs) (document.getElementById("practiceTarget").value === "text" ? practiceText : practiceUser).focus();
+  send(line);
 }
-document.addEventListener("keydown", e => {
-  if (e.key !== "\\" || e.ctrlKey || e.altKey || e.metaKey || kbIsTyping(e.target)) return;
-  e.preventDefault();
-  if (e.repeat || kb.down) return;
+function pressStart() {
+  if (kb.down || testRun || bigSwitch.disabled) return;
   clearTimeout(kb.timer);
   if (kb.taps === 0) kbCount.textContent = "0";
   kb.down = true; kb.start = performance.now();
-  kbDot.className = "dot down"; kbStage.textContent = "Pressed"; sInfo();
+  bigSwitch.classList.add("down");
+  const st = kbHeldStage(0, kb.taps); ledOverride = st[2]; showLed();
+  kbStage.textContent = "Pressed"; sInfo();
   let lastStage = "down";
   kb.tick = setInterval(() => {
-    const [cls, text] = kbHeldStage(performance.now() - kb.start, kb.taps);
-    kbDot.className = "dot " + cls;
+    const [cls, text, col] = kbHeldStage(performance.now() - kb.start, kb.taps);
+    ledOverride = col; showLed();
     kbStage.textContent = text + ` (${((performance.now() - kb.start) / 1000).toFixed(1)} s)`;
     if (cls !== lastStage) { lastStage = cls; sInfo(); }
   }, 100);
-});
-document.addEventListener("keyup", e => {
-  if (e.key !== "\\" || !kb.down) return;
-  e.preventDefault();
+}
+function pressEnd() {
+  if (!kb.down) return;
   clearInterval(kb.tick); kb.down = false;
+  bigSwitch.classList.remove("down");
   const held = performance.now() - kb.start;
   if (held <= cfgCancelHold) {
-    kb.taps++; kbCount.textContent = kb.taps; kbDot.className = "dot";
+    kb.taps++; kbCount.textContent = kb.taps;
     kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""}…`;
+    ledOverride = null; showLed();
     kb.timer = setTimeout(() => {   // no new press within the tap gap: sequence done
       kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""} sent to the hub`;
       kbSend(kb.taps, 0); kb.taps = 0;
     }, cfgTapGap);
   } else {
-    const [cls, text] = kbHeldStage(held, kb.taps);
+    const [, text] = kbHeldStage(held, kb.taps);
     kbStage.textContent = text.replace(/ \(let go now\)|, keep.*$/, "") + " sent to the hub";
-    kbDot.className = "dot " + cls;
     kbSend(kb.taps, held); kb.taps = 0;
-    setTimeout(() => { if (!kb.down) kbDot.className = "dot"; }, 800);
+    setTimeout(() => { if (!kb.down) { ledOverride = null; showLed(); } }, 600);
   }
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== "\\" || e.ctrlKey || e.altKey || e.metaKey || kbIsTyping(e.target) || currentView !== "test") return;
+  e.preventDefault();
+  if (!e.repeat) pressStart();
+});
+document.addEventListener("keyup", e => { if (e.key === "\\" && kb.down) { e.preventDefault(); pressEnd(); } });
+bigSwitch.addEventListener("pointerdown", e => { e.preventDefault(); bigSwitch.setPointerCapture(e.pointerId); pressStart(); });
+bigSwitch.addEventListener("pointerup", pressEnd);
+bigSwitch.addEventListener("pointercancel", pressEnd);
+bigSwitch.addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); pressStart(); } });
+bigSwitch.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); pressEnd(); } });
+showLed();
+
+// ---------------------------------------------------------------- Setup / Test pages
+let currentView = "setup", pausedConfig = false;
+function showView(v) {
+  if (v === currentView) return;
+  currentView = v;
+  const tabs = { setup: document.getElementById("tabSetup"), test: document.getElementById("tabTest") };
+  for (const [k, t] of Object.entries(tabs)) {
+    t.setAttribute("aria-selected", k === v); t.tabIndex = k === v ? 0 : -1;
+  }
+  document.getElementById("viewSetup").hidden = v !== "setup";
+  document.getElementById("viewTest").hidden = v !== "test";
+  // Typing is blocked in config mode, so pause it on the Test page and bring it back afterwards
+  if (v === "test" && connected && configActive) { pausedConfig = true; send("EXIT_CONFIG"); }
+  if (v === "setup" && connected && pausedConfig) { pausedConfig = false; send("ENTER_CONFIG"); }
+}
+for (const [id, v] of [["tabSetup", "setup"], ["tabTest", "test"]]) document.getElementById(id).addEventListener("click", () => showView(v));
+document.querySelector(".tabs").addEventListener("keydown", e => {
+  if (e.target.getAttribute("role") !== "tab" || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault();
+  const v = currentView === "setup" ? "test" : "setup";
+  showView(v); document.getElementById(v === "setup" ? "tabSetup" : "tabTest").focus();
 });
 
 function onSwitchEvent(ev) {
@@ -574,10 +865,27 @@ function settingsSavedDone() {
 }
 function settingsSaved() { settingsSavedDone(); }
 
+// Warn plainly when the hub's firmware is older than this page (no PROTO line, or a lower number)
+const PAGE_PROTO = 3;
+let fwCheckTimer = null;
+function scheduleFwCheck() {
+  clearTimeout(fwCheckTimer);
+  fwCheckTimer = setTimeout(() => {
+    const w = document.getElementById("fwWarn");
+    const old = fwProto === null || fwProto < PAGE_PROTO;
+    w.hidden = !old;
+    if (old) {
+      w.textContent = "This hub has older firmware than this page. Slot names, switch test results and some keys won't work until you " +
+        "re-flash it with the latest Hedgerow_nRF52840.ino. Passwords and settings still save.";
+      logMsg("Hub firmware is older than this page: please re-flash it."); sErr();
+    }
+  }, 800);
+}
+
 function handleLine(line) {
   if (line.startsWith("SCAN:")) return onScan(line.slice(5));
   if (line.startsWith("FOBRSSI:")) return onFobRssi(line.slice(8));
-  if (line.startsWith("CFG:")) return onCfg(line.slice(4));
+  if (line.startsWith("CFG:")) { scheduleFwCheck(); return onCfg(line.slice(4)); }
   if (line.startsWith("FOB:")) { const f = line.slice(4); document.getElementById("fobId").textContent = f === "NONE" ? "none" : f; return; }
   if (line.startsWith("SLOTS:")) { slotFlags = line.slice(6); renderSlotFlags(); return; }
   if (line.startsWith("SCOL:")) {
@@ -592,16 +900,28 @@ function handleLine(line) {
     renderSlotFlags(); return;
   }
   if (line.startsWith("EVENT:")) return onSwitchEvent(line.slice(6));
-  if (line.startsWith("HELLO:")) { helloSeen = true; logMsg("Hub found, firmware " + line.split(":")[2] + "."); const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
+  if (line.startsWith("HELLO:")) {
+    helloSeen = true; const v = line.split(":")[2];
+    logMsg(v === "simulated" ? "Talking to the simulated hub." : "Hub found, firmware " + v + ".");
+    document.getElementById("connStatus").textContent = v === "simulated" ? "Simulated hub (no device)" : "Connected (firmware " + v + ")";
+    return;
+  }
 
+  if (line.startsWith("LED:")) { hubLedColour = parseInt(line.slice(4), 16) || 0; showLed(); return; }
+  if (line.startsWith("PROTO:")) { fwProto = +line.slice(6); return; }
+  if (line.startsWith("TESTSW:")) { fwTestSw = line === "TESTSW:1"; document.getElementById("testswOff").hidden = fwTestSw; setTestButtons(); return; }
   if (testRun && (line === "ERR:UNKNOWN_COMMAND" || line === "ERR:NOT_IN_CONFIG_MODE")) {
-    document.getElementById("switchStatus").textContent = "This firmware has the test switch turned off (SERIAL_TEST_SWITCH).";
+    document.getElementById("switchStatus").textContent = "The hub didn't accept the pretend press. Its firmware is older or has the test switch off.";
     testRun.gotEvent();
   }
   if (onSaveStatus(line)) { logMsg("< " + (FRIENDLY[line] || line)); return; }
   if (line === "STATUS:SETTINGS_SAVED") settingsSaved();
   if (line.startsWith("STATUS:RESTARTING")) { expectRestart = true; sInfo(); }
-  else if (line.startsWith("STATUS:CONFIG_ACTIVE")) { setConfigActive(true); send("GETCFG"); sOk(); }
+  else if (line.startsWith("STATUS:CONFIG_ACTIVE")) {
+    setConfigActive(true); send("GETCFG"); sOk();
+    // On the Test page, a connect or reconnect still reads the settings, then pauses config mode so typing works
+    if (currentView === "test" && line.endsWith(":USB")) { send("EXIT_CONFIG"); pausedConfig = true; }
+  }
   else if (line.startsWith("STATUS:CONFIG_EXITED")) { setConfigActive(false); sInfo(); }
   else if (line.startsWith("ERR:")) sErr();
   else if (line.startsWith("STATUS:")) sOk();
@@ -661,7 +981,7 @@ document.getElementById("rssi").addEventListener("input", updateMark);
 function onCfg(s) {
   const v = s.split(",");
   const set = (id, val) => document.getElementById(id).value = val;
-  savedRssi = +v[0]; cfgTapGap = +v[2] || 400; cfgCancelHold = +v[3] || 2000;
+  savedRssi = +v[0]; cfgTapGap = +v[2] || 400; cfgCancelHold = +v[3] || 2000; cfgCancelColour = parseInt(v[8], 16);
   set("rssi", +v[0]); set("debounce", +v[1]); set("tapGap", +v[2]); set("cancelHold", +v[3]);
   set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000);
   document.getElementById("idleOn").checked = v[6] === "1";
@@ -675,6 +995,7 @@ function onCfg(s) {
 // ---------------------------------------------------------------- UI state
 function setConnected() {
   document.getElementById("connectBtn").disabled = connected;
+  document.getElementById("simBtn").disabled = connected;
   document.getElementById("disconnectBtn").disabled = !connected;
   document.getElementById("restartBtn").disabled = !connected;
   if (!connected) document.getElementById("connStatus").textContent = "Not connected";
@@ -712,6 +1033,12 @@ function renderSlotFlags() {
     progSlot.options[i].textContent = `${tapsText(i)} · ${slotNames[i] || "no name"} · ${slotFlags[i] === "1" ? "saved" : "empty"}`;
   }
   progSlot.value = keep;
+  for (const id of ["testTaps"]) {
+    const sel = document.getElementById(id), k = sel.value;
+    sel.length = 0;
+    for (let j = 0; j < 8; j++) sel.add(new Option(progSlot.options[j].textContent, j));
+    sel.value = k || "0";
+  }
   const list = document.getElementById("slotList");
   list.textContent = "";
   for (let i = 0; i < 8; i++) {
@@ -752,12 +1079,12 @@ function insertText(text) {
   return true;
 }
 
-const KEY_TOKENS = ["ENTER", "TAB", "ESC", "BKSP", "DEL", "SPACE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "WAIT:1"];
+const KEY_TOKENS = ["ENTER", "TAB", "ESC", "BKSP", "DEL", "SPACE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "WAIT:0.1", "WAIT:1"];
 const keyBtns = document.getElementById("keyBtns");
 for (const k of KEY_TOKENS) {
   const b = document.createElement("button");
   b.type = "button"; b.textContent = "{" + k + "}";
-  b.title = k.startsWith("WAIT") ? "Pause 1 second (edit the number for other lengths, up to 10)" : "Press the " + k + " key";
+  b.title = k.startsWith("WAIT") ? `Pause ${k.slice(5)} s (edit the number for other lengths, up to 10)` : "Press the " + k + " key";
   b.addEventListener("click", () => { if (insertText("{" + k + "}")) { setProgStatus(`Added {${k}}`); sInfo(); } });
   keyBtns.appendChild(b);
 }
@@ -831,27 +1158,32 @@ oskBtn.addEventListener("click", () => {
   if (!osk.hidden) (oskKeys.find(b => b.tabIndex === 0) || oskKeys[0]).focus();
 });
 
-// Saving: show "Saving…" until the hub confirms every part (name, password, colour)
-let pendingSave = null;   // { slot, waiting: Set of STATUS lines, timer }
-function startSave(slot, cmds, waits, doneText) {
-  pendingSave = { slot, waiting: new Set(waits), doneText,
-    timer: setTimeout(() => finishSave("No answer from the hub. Check it is still connected, then try again.", "bad"), 6000) };
+// Saving: show "Saving…" until the hub has answered every part (password, colour, name).
+// The hub answers each command in order with one STATUS:SLOT_… or ERR:… line.
+let pendingSave = null;   // { slot, parts: [{label, ok}], next, doneText, timer }
+function startSave(slot, parts, doneText) {
+  pendingSave = { slot, parts: parts.map(p => ({ label: p[1], ok: null })), next: 0, doneText,
+    timer: setTimeout(() => finishSave(), 6000) };
   progSave.disabled = true; progSave.textContent = "Saving…"; progSave.classList.add("busy-btn");
   setProgStatus(`Saving slot ${slot + 1}…`, "busy");
-  cmds.forEach(c => send(c));
+  parts.forEach(p => send(p[0]));
 }
-function finishSave(text, kind) {
+function finishSave() {
   if (!pendingSave) return;
-  clearTimeout(pendingSave.timer); pendingSave = null;
+  const ps = pendingSave; clearTimeout(ps.timer); pendingSave = null;
   progSave.disabled = !configActive; progSave.textContent = "Save slot"; progSave.classList.remove("busy-btn");
-  setProgStatus(text, kind);
-  if (kind === "ok") sOk(); else sErr();
+  const ok = ps.parts.filter(p => p.ok === true).map(p => p.label);
+  const bad = ps.parts.filter(p => p.ok !== true);
+  if (!bad.length) { setProgStatus(ps.doneText, "ok"); sOk(); return; }
+  const why = bad.map(p => p.label + (p.ok === null ? " (no answer from the hub)" :
+      p.err === "ERR:UNKNOWN_COMMAND" ? " (the hub's firmware is too old for this, re-flash it)" : " (" + (FRIENDLY[p.err] || p.err) + ")"));
+  setProgStatus((ok.length ? "Saved: " + ok.join(", ") + ". " : "") + "Not saved: " + why.join(", ") + ".", "bad"); sErr();
 }
 function onSaveStatus(line) {
-  if (!pendingSave) return false;
-  if (line.startsWith("ERR:")) { finishSave("Not saved: " + (FRIENDLY[line] || line), "bad"); return true; }
-  pendingSave.waiting.delete(line);
-  if (pendingSave.waiting.size === 0) finishSave(pendingSave.doneText, "ok");
+  if (!pendingSave || !(line.startsWith("ERR:") || line.startsWith("STATUS:SLOT_"))) return false;
+  const part = pendingSave.parts[pendingSave.next++];
+  if (part) { part.ok = !line.startsWith("ERR:"); part.err = line; }
+  if (pendingSave.next >= pendingSave.parts.length) finishSave();
   return true;
 }
 
@@ -864,19 +1196,18 @@ document.getElementById("progForm").addEventListener("submit", ev => {
   if (pw && !confirmField.hidden && pw !== progPw2.value) {
     setProgStatus("The two password boxes don't match. Nothing was saved.", "bad"); sErr(); progPw2.focus(); return;
   }
-  const cmds = [], waits = [];
-  if (name !== slotNames[i]) { cmds.push(`SETNAME:${i}:${name}`); waits.push(`STATUS:SLOT_${n}_NAME_SAVED`); }
-  if (pw) { cmds.push(`SETSLOT:${i}:${col}:${pw}`); waits.push(`STATUS:SLOT_${n}_SAVED`); }
-  else if (col !== slotCols[i]) { cmds.push(`SETCOL:${i}:${col}`); waits.push(`STATUS:SLOT_${n}_COLOUR_SAVED`); }
-  if (!cmds.length) { setProgStatus("Nothing changed. Type a password, or change the name or colour."); sInfo(); return; }
+  const parts = [];
+  if (pw) parts.push([`SETSLOT:${i}:${col}:${pw}`, "password and colour"]);
+  else if (col !== slotCols[i]) parts.push([`SETCOL:${i}:${col}`, "colour"]);
+  if (name !== slotNames[i]) parts.push([`SETNAME:${i}:${name}`, "name"]);
+  if (!parts.length) { setProgStatus("Nothing changed. Type a password, or change the name or colour."); sInfo(); return; }
   progPw.value = progPw2.value = "";
-  startSave(i, cmds, waits, `Slot ${n} saved${pw ? "" : " (name and colour)"}.`);
+  startSave(i, parts, `Slot ${n} saved (${parts.map(p => p[1]).join(", ")}).`);
 });
 armTwoStep(document.getElementById("progClear"), "Press again to clear this slot", () => {
   const i = +progSlot.value;
   progPw.value = progPw2.value = "";
-  startSave(i, [`SETSLOT:${i}:${progCol.value}:`, `SETNAME:${i}:`],
-    [`STATUS:SLOT_${i + 1}_CLEARED`, `STATUS:SLOT_${i + 1}_NAME_SAVED`], `Slot ${i + 1} cleared.`);
+  startSave(i, [[`SETSLOT:${i}:${progCol.value}:`, "password cleared"], [`SETNAME:${i}:`, "name cleared"]], `Slot ${i + 1} cleared.`);
 });
 renderSlotFlags();
 

@@ -37,7 +37,7 @@
 
 using namespace Adafruit_LittleFS_Namespace;
 
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.4.1"
 
 // ---------------------------------------------------------------------------
 // Hardware
@@ -165,7 +165,13 @@ uint8_t  seenNext = 0;
 #define CONFIG_COLOUR  0x003C00   // steady green
 #define RESTART_COLOUR 0x3C3C00   // steady yellow
 
+// The configurator mirrors the LED, so report each change while a computer has the serial port open.
+uint32_t ledNow = 0xFFFFFFFF;
 void setLed(uint32_t c) {
+  if (c != ledNow) {
+    ledNow = c;
+    if (Serial) Serial.printf("LED:%06lX\n", c);
+  }
   analogWrite(LED_RED,   255 - ((c >> 16) & 0xFF));
   analogWrite(LED_GREEN, 255 - ((c >> 8) & 0xFF));
   analogWrite(LED_BLUE,  255 - (c & 0xFF));
@@ -650,7 +656,18 @@ bool handleTestSwitch(const String& cmd) {
 // All changes need config mode. Config mode can be entered with a 10 s switch hold,
 // or from the computer only when no fob is bound yet or the bound fob is in range.
 // ---------------------------------------------------------------------------
+// PROTO = configurator protocol level, so the page can tell when the hub needs re-flashing.
+// 2 = slot names, switch EVENT lines, extra key tokens. 3 = LED reports.
+#define HR_PROTOCOL 3
+
 void sendConfig() {
+  Serial.printf("PROTO:%d\n", HR_PROTOCOL);
+#if defined(SERIAL_TEST_SWITCH) && SERIAL_TEST_SWITCH
+  Serial.println("TESTSW:1");
+#else
+  Serial.println("TESTSW:0");
+#endif
+  Serial.printf("LED:%06lX\n", ledNow & 0xFFFFFF);
   Serial.printf("CFG:%ld,%lu,%lu,%lu,%lu,%lu,%u,0x%06lX,0x%06lX,0x%06lX,%u\n",
                 (long)cfg.rssiThreshold, cfg.debounceMs, cfg.tapGapMs, cfg.cancelHoldMs,
                 cfg.typeDelayMs, cfg.autoLockDelayMs, cfg.ledOnWhenIdle,
