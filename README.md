@@ -23,12 +23,12 @@ Target board: **Seeed Studio XIAO nRF52840** (plain or Sense), the same board us
 | :--- | :--- |
 | Tap 1 to 8 times | Types that slot. The LED shows each slot's colour as you tap. |
 | Press while typing | Stops typing. |
-| Hold (2 s, adjustable) | Cancels, nothing is typed. LED steady red. |
-| Hold 10 s | Config mode. LED turns steady green and stays green until config is finished. Same gesture again leaves config mode. Works without the fob (lost-fob recovery). |
-| Tap, then hold 10 s | Restarts the hub. LED turns steady yellow, then the hub restarts and looks for the fob again. |
+| Hold (2 s, adjustable) | Cancels, nothing is typed. LED blinks red quickly. |
+| Hold 10 s | Config mode. LED blinks yellow quickly, then slowly until config is finished. Same gesture again leaves config mode. Works without the fob (lost-fob recovery). |
+| Tap, then hold 10 s | Restarts the hub. LED blinks white quickly, then the hub restarts and looks for the fob again. |
 | Fob moves away | After the lock delay, sends Win+L (Windows, Linux, ChromeOS) or Ctrl+Cmd+Q (macOS). Presses are ignored until the fob returns. |
 
-While holding, the LED goes red at the cancel time and then changes to green or yellow at 10 seconds, so you can see which action you will get before letting go. The action happens on release.
+While holding, the LED blinks red at the cancel time and then blinks yellow (config) or white (restart) at 10 seconds, so you can see which action you will get before letting go. The action happens on release. Slot colours are steady and default to a rainbow: red, orange, yellow, green, blue, indigo, violet, magenta for 1 to 8 taps. Signals always blink, so a blinking red is never confused with slot 1. When idle the LED is off, or warm white in range if "keep LED lit" is on.
 
 If the computer is asleep, a tap wakes it before typing.
 
@@ -52,7 +52,7 @@ Macro tokens: `{ENTER}`, `{TAB}`, `{ESC}`, `{BKSP}`, `{DEL}`, `{SPACE}`, `{UP}`,
 
 The configurator is keyboard-first: Tab and Shift+Tab move through the page, arrow keys move inside lists and the on-screen keys, Enter saves, Esc clears a password box or cancels a pending "press again" confirmation. Sounds can be turned off in the header.
 
-Passwords are entered in one editor: pick the slot (the list shows each slot's name and whether it is saved), give it a name, and type the password. Hidden typing needs a second matching box; "Show the password while typing" removes the second box. Buttons insert key tokens, paste and copy, and open built-in on-screen keys. The **Test** tab (next to Setup) shows the hub and an on-screen switch inside a dotted Range box, with 8 dots counting taps. With the simulated hub, drag the beacon in and out of the Range box (or use its arrow keys) to watch the hub pick up and drop the fob live, including the in-range margin and lock delay; with a real hub the beacon shows where the hub thinks the real fob is. A LOGIN / TEXT FIELD switch picks the practice area. Click and hold the switch, press Space on it, or press backslash to act like the real switch; the LED mirrors the hub's LED. It has pretend username/password fields and a text box for the hub to type into, and a countdown test for typing into other programs. Config mode is paused while the Test tab is open so typing works. **Use simulated hub** (next to Connect) lets you try every screen with no hub plugged in. If the hub's firmware is older than the page, the page says so and asks for a re-flash.
+Passwords are entered in one editor: pick the slot (the list shows each slot's name and whether it is saved), give it a name, and type the password. Hidden typing needs a second matching box; "Show the password while typing" removes the second box. Buttons insert key tokens, paste and copy, and open built-in on-screen keys. The **Test** tab (next to Setup) has an on-screen switch and the hub's LED with 8 dots counting taps. Press Space (or click and hold the switch) to check colours; these presses never type. "Type a slot" puts the cursor in the practice Username box or text field and presses the switch for real. A LOGIN / TEXT FIELD switch picks the practice area, and a Fob in/out switch sets range on the simulated hub. **Use simulated hub** (next to Connect) lets you try every screen with no hub plugged in. If the hub's firmware is older than the page, the page says so and asks for a re-flash.
 
 ### When the hub accepts changes
 
