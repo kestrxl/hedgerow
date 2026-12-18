@@ -32,7 +32,7 @@ While holding, the LED goes red at the cancel time and then changes to green or 
 
 If the computer is asleep, a tap wakes it before typing.
 
-Macro tokens: `{ENTER}`, `{TAB}`, `{WAIT:0.5}` (seconds, up to 10). Anything else in braces is typed as-is. Up to 127 characters per slot. Characters are sent as a **US keyboard layout**, so on other layouts some symbols will come out differently.
+Macro tokens: `{ENTER}`, `{TAB}`, `{ESC}`, `{BKSP}`, `{DEL}`, `{SPACE}`, `{UP}`, `{DOWN}`, `{LEFT}`, `{RIGHT}`, `{HOME}`, `{END}`, `{WAIT:0.5}` (seconds, up to 10). Anything else in braces is typed as-is. Up to 127 characters per slot. Characters are sent as a **US keyboard layout**, so on other layouts some symbols will come out differently.
 
 ## Setup
 
@@ -50,7 +50,9 @@ Macro tokens: `{ENTER}`, `{TAB}`, `{WAIT:0.5}` (seconds, up to 10). Anything els
    - Sit where the user normally sits and press **Use current signal as threshold**, then **Save settings**.
    - Type each password and press Enter.
 
-The configurator is keyboard-first: F6 / Shift+F6 jump between sections, Tab moves within one, Enter saves, Esc clears a password box or cancels a pending "press again" confirmation. Sounds can be turned off in the header.
+The configurator is keyboard-first: Tab and Shift+Tab move through the page, arrow keys move inside lists and the on-screen keys, Enter saves, Esc clears a password box or cancels a pending "press again" confirmation. Sounds can be turned off in the header.
+
+Passwords are entered in one editor: pick the slot (the list shows each slot's name and whether it is saved), give it a name, and type the password. Hidden typing needs a second matching box; "Show the password while typing" removes the second box. Buttons insert key tokens, paste and copy, and open built-in on-screen keys. The "Switch test" line in section 1 shows every switch press the hub detects, which is the quickest way to check wiring. On start-up the LED blinks blue twice to show the firmware is running.
 
 ### When the hub accepts changes
 
@@ -66,12 +68,13 @@ Binding a different fob keeps the passwords only if the current fob is nearby. B
 - Reading passwords off the device by plugging it in. There is no USB drive and no command that returns a password.
 - Someone pressing the switch while the user is away from the desk.
 - Leaving the computer unlocked when the user moves away.
-- Recovering wiped passwords: a wipe erases the storage flash pages, it does not just delete the file.
+- Recovering old passwords: a wipe, and every password save or clear, erases the storage flash pages and writes them fresh, so no old copy is left behind in the chip.
+- Flooding the hub over USB: over-long serial lines are thrown away without being stored.
 
 **Does not protect against** someone with time, a laptop and some skill:
 - **Firmware replacement.** Anyone who can plug the hub into a computer can put it into update mode (from software, or by double-tapping reset) and load their own firmware, which could then read the stored passwords. The bootloader on this board does not require signed firmware. Treat the hub like a written password list kept in a locked drawer: safe from casual access, not from a determined attacker.
 - **Fob copying.** The fob is recognised by its address, iBeacon ID or name, which it broadcasts openly. Someone with a Bluetooth sniffer and a second device could imitate it.
-- **Debug port.** The chip's debug pins (on the bottom of the board) can read memory unless debug access protection is turned on.
+- **Debug port.** The chip's debug pins (on the bottom of the board) can read memory unless debug access protection is turned on. The firmware can turn it on: set `ENABLE_DEBUG_LOCK` to `true` near the top of the firmware for the finished build. USB uploads keep working after that, but only a full chip erase with a hardware programmer can unlock it, so it is off while the hub is being developed.
 
 Planned: a standalone 3D-printed beacon built from a second XIAO nRF52840. That also opens the door to a fob that answers a cryptographic challenge instead of just broadcasting an ID, which would stop fob copying.
 
