@@ -94,6 +94,22 @@
       <span class="pill" id="modePill">Locked</span>
     </div>
     <p style="margin:.75rem 0 0">Switch test: <span id="switchStatus" class="status" aria-live="polite">press the switch, the result shows here</span></p>
+    <div class="row" style="margin-top:.5rem">
+      <label for="testTaps">Pretend switch</label>
+      <select id="testTaps" aria-label="Number of taps">
+        <option value="1">1 tap</option><option value="2">2 taps</option><option value="3">3 taps</option><option value="4">4 taps</option>
+        <option value="5">5 taps</option><option value="6">6 taps</option><option value="7">7 taps</option><option value="8">8 taps</option>
+      </select>
+      <label for="testDelay">after</label>
+      <select id="testDelay" aria-label="Countdown before pressing">
+        <option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option>
+      </select>
+      <button id="testPressBtn" disabled>Test press</button>
+      <button id="testHoldBtn" disabled title="Holds for 2 seconds, like a cancel">Test hold (cancel)</button>
+    </div>
+    <p class="hint">Acts exactly like the real switch, so it types for real if the fob is in range. After pressing, click into
+      the box you want typed into before the countdown ends. Config mode is paused for the test and comes back by itself.
+      <kbd>Esc</kbd> stops the countdown.</p>
   </section>
 
   <!-- 2. Fob -->
@@ -428,7 +444,41 @@ const SWITCH_WHY = {
   FOB_OUT_OF_RANGE: "fob out of range, nothing typed", CONFIG_MODE: "nothing is typed while in config mode",
   TOO_MANY: "more than 8 taps, ignored"
 };
+// Pretend switch presses (needs firmware with the serial test switch turned on).
+// Config mode blocks typing, so it is paused for the test and resumed after the hub reports the press.
+let testRun = null;   // { cancel(), gotEvent() }
+function setTestButtons() {
+  const busy = !!testRun;
+  document.getElementById("testPressBtn").disabled = !connected || busy;
+  document.getElementById("testHoldBtn").disabled = !connected || busy;
+}
+async function runTest(cmd) {
+  if (!connected || testRun) return;
+  const status = document.getElementById("switchStatus");
+  const resume = configActive;
+  let cancelled = false, eventSeen;
+  const eventPromise = new Promise(r => eventSeen = r);
+  testRun = { cancel() { cancelled = true; }, gotEvent: () => eventSeen() };
+  setTestButtons();
+  if (resume) send("EXIT_CONFIG");
+  for (let n = +document.getElementById("testDelay").value; n > 0 && !cancelled; n--) {
+    status.textContent = `Click where it should type. Pressing in ${n}…`; sInfo();
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (cancelled) status.textContent = "Test cancelled.";
+  else {
+    status.textContent = "Pressing…";
+    send(cmd);
+    await Promise.race([eventPromise, new Promise(r => setTimeout(r, 25000))]);
+  }
+  if (resume && connected) send("ENTER_CONFIG");   // the hub handles this once any typing has finished
+  testRun = null; setTestButtons();
+}
+document.getElementById("testPressBtn").addEventListener("click", () => runTest("\\".repeat(+document.getElementById("testTaps").value)));
+document.getElementById("testHoldBtn").addEventListener("click", () => runTest("\\2"));
+
 function onSwitchEvent(ev) {
+  if (testRun) testRun.gotEvent();
   let text;
   const m = ev.match(/^TAPS:(\d+):(\w+)$/);
   if (m) text = `${m[1]} tap${m[1] === "1" ? "" : "s"} (${SWITCH_WHY[m[2]] || m[2]})`;
@@ -471,6 +521,10 @@ function handleLine(line) {
   if (line.startsWith("EVENT:")) return onSwitchEvent(line.slice(6));
   if (line.startsWith("HELLO:")) { helloSeen = true; logMsg("Hub found, firmware " + line.split(":")[2] + "."); const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
 
+  if (testRun && (line === "ERR:UNKNOWN_COMMAND" || line === "ERR:NOT_IN_CONFIG_MODE")) {
+    document.getElementById("switchStatus").textContent = "This firmware has the test switch turned off (SERIAL_TEST_SWITCH).";
+    testRun.gotEvent();
+  }
   if (onSaveStatus(line)) { logMsg("< " + (FRIENDLY[line] || line)); return; }
   if (line === "STATUS:SETTINGS_SAVED") settingsSaved();
   if (line.startsWith("STATUS:RESTARTING")) { expectRestart = true; sInfo(); }
@@ -551,6 +605,7 @@ function setConnected() {
   document.getElementById("disconnectBtn").disabled = !connected;
   document.getElementById("restartBtn").disabled = !connected;
   if (!connected) document.getElementById("connStatus").textContent = "Not connected";
+  setTestButtons();
   if (connected) sOk();
 }
 function setConfigActive(on) {
@@ -827,7 +882,8 @@ document.getElementById("settingsForm").addEventListener("submit", ev => {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     const a = document.activeElement;
-    if (pendingConfirm) { pendingConfirm(); sInfo(); }
+    if (testRun) { testRun.cancel(); sInfo(); }
+    else if (pendingConfirm) { pendingConfirm(); sInfo(); }
     else if (a && (a === progPw || a === progPw2) && a.value) a.value = "";
     else if (a && a !== document.body) a.blur();
   }
