@@ -17,13 +17,15 @@
  *
  * Switch gestures (work in or out of range):
  *   1-8 taps            type that slot (only when the fob is in range)
- *   hold 2 s            cancel, LED steady red, nothing is typed
- *   hold 10 s           config mode, LED steady green until config is finished
- *   tap, then hold 10 s restart the hub, LED steady yellow (use if the fob is not picked up again)
+ *   hold 2 s            cancel, LED blinks red quickly, nothing is typed
+ *   hold 10 s           config mode, LED blinks yellow quickly, then slowly until config is finished
+ *   tap, then hold 10 s restart the hub, LED blinks white quickly (use if the fob is not picked up again)
+ *   Slot colours (steady) default to red, orange, yellow, green, blue, indigo, violet, magenta.
  *
  * Serial test switch (SERIAL_TEST_SWITCH, for testing without a switch plugged in):
  *   Send a line of backslashes over USB serial. Each \ is one press of the switch.
  *   A number at the end holds the last press for that many seconds (1-15).
+ *   A ? at the end (e.g. \\\?) shows the LED colours only and never types.
  *     \        1 tap              \\\      3 taps
  *     \2       hold 2 s (cancel)  \10     hold 10 s (config)   \\10  tap, then hold 10 s (restart)
  */
@@ -37,7 +39,7 @@
 
 using namespace Adafruit_LittleFS_Namespace;
 
-#define FW_VERSION "0.4.2"
+#define FW_VERSION "0.5.0"
 
 // ---------------------------------------------------------------------------
 // Hardware
@@ -162,8 +164,13 @@ uint8_t  seenNext = 0;
 // ---------------------------------------------------------------------------
 // LED (XIAO onboard RGB is common anode: LOW = on)
 // ---------------------------------------------------------------------------
-#define CONFIG_COLOUR  0x003C00   // steady green
-#define RESTART_COLOUR 0x3C3C00   // steady yellow
+// Signals blink so they can't be mistaken for a slot colour (slots are steady):
+//   quick red = cancel, quick yellow = config mode coming, slow yellow = in config mode,
+//   quick white = restart. Warm white = idle and in range (only if "keep LED lit" is on).
+#define CONFIG_COLOUR  0x3C3C00   // yellow
+#define RESTART_COLOUR 0x3C3C3C   // white
+#define BLINK_FAST_MS  100
+#define BLINK_SLOW_MS  500
 
 // The configurator mirrors the LED, so report each change while a computer has the serial port open.
 uint32_t ledNow = 0xFFFFFFFF;
@@ -177,8 +184,10 @@ void setLed(uint32_t c) {
   analogWrite(LED_BLUE,  255 - (c & 0xFF));
 }
 
+uint32_t blinkLed(uint32_t c, uint32_t periodMs) { return ((millis() / periodMs) & 1) ? 0 : c; }
+
 uint32_t getIdleLed() {
-  if (configMode) return CONFIG_COLOUR;
+  if (configMode) return blinkLed(CONFIG_COLOUR, BLINK_SLOW_MS);
   if (!userInRange) return cfg.outOfRangeColour;
   return cfg.ledOnWhenIdle ? cfg.idleColour : 0x000000;
 }
@@ -197,13 +206,14 @@ void setDefaultConfig() {
   cfg.typeDelayMs = 80;
   cfg.autoLockDelayMs = 8000;
   cfg.ledOnWhenIdle = 0;
-  cfg.idleColour = 0x0A0A0A;
+  cfg.idleColour = 0x463219;          // warm white
   cfg.cancelColour = 0x500000;
-  cfg.outOfRangeColour = 0x280A00;
+  cfg.outOfRangeColour = 0x000000;    // off
   cfg.osType = 0;
   const uint32_t defaults[MAX_SLOTS] = {
-    0x003C00, 0x000050, 0x3C3C00, 0x320064,
-    0x003C3C, 0x782800, 0x500028, 0x3C3C3C
+    // red, orange, yellow, green, blue, indigo, violet, magenta
+    0x500000, 0x782800, 0x3C3C00, 0x003C00,
+    0x000050, 0x190064, 0x320064, 0x500050
   };
   memcpy(cfg.slotColours, defaults, sizeof(defaults));
 }
@@ -461,6 +471,8 @@ void triggerOSLock() {
 #define VPRESS_MAX 9
 uint32_t vpStart[VPRESS_MAX], vpEnd[VPRESS_MAX];
 int vpCount = 0;
+bool vpPreview = false;   // test presses ending in "?" show the LED colours but never type
+
 #endif
 
 // The real switch and the serial test switch both come through here,
@@ -569,15 +581,15 @@ void exitConfigMode(const char* why) {
 void restartHub(const char* why) {
   Serial.printf("STATUS:RESTARTING:%s\n", why);
   Serial.flush();
-  delay(200);
+  for (uint32_t t0 = millis(); millis() - t0 < 600; ) { setLed(blinkLed(RESTART_COLOUR, BLINK_FAST_MS)); delay(5); }
   NVIC_SystemReset();
 }
 
 // Waits for the switch to be released. priorTaps = taps already made in this sequence.
 //   short press                      -> PRESS_TAP
-//   held past cancelHoldMs           -> PRESS_CANCEL  (steady cancel colour)
-//   no prior taps, held ACTION_HOLD_MS -> PRESS_CONFIG  (steady green)
-//   1 prior tap, held ACTION_HOLD_MS   -> PRESS_RESTART (steady yellow)
+//   held past cancelHoldMs           -> PRESS_CANCEL  (quick red blink)
+//   no prior taps, held ACTION_HOLD_MS -> PRESS_CONFIG  (quick yellow blink)
+//   1 prior tap, held ACTION_HOLD_MS   -> PRESS_RESTART (quick white blink)
 // The action colour shows as soon as the hold is long enough; the action happens on release.
 PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
   uint32_t pressStart = millis();
@@ -585,9 +597,9 @@ PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
 
   while (isPressed()) {
     uint32_t held = millis() - pressStart;
-    if (held >= ACTION_HOLD_MS && priorTaps == 0)      setLed(CONFIG_COLOUR);
-    else if (held >= ACTION_HOLD_MS && priorTaps == 1) setLed(RESTART_COLOUR);
-    else if (held > cfg.cancelHoldMs)                  setLed(cfg.cancelColour);
+    if (held >= ACTION_HOLD_MS && priorTaps == 0)      setLed(blinkLed(CONFIG_COLOUR, BLINK_FAST_MS));
+    else if (held >= ACTION_HOLD_MS && priorTaps == 1) setLed(blinkLed(RESTART_COLOUR, BLINK_FAST_MS));
+    else if (held > cfg.cancelHoldMs)                  setLed(blinkLed(cfg.cancelColour, BLINK_FAST_MS));
     delay(10);
   }
 
@@ -596,7 +608,8 @@ PressResult waitForRelease(uint32_t tapColour, int priorTaps) {
   if (held >= ACTION_HOLD_MS && priorTaps == 0) return PRESS_CONFIG;
   if (held >= ACTION_HOLD_MS && priorTaps == 1) return PRESS_RESTART;
   if (held > cfg.cancelHoldMs) {
-    delay(400);                 // let the red be seen briefly after release
+    // keep blinking red briefly after release so the cancel is seen
+    for (uint32_t t0 = millis(); millis() - t0 < 400; ) { setLed(blinkLed(cfg.cancelColour, BLINK_FAST_MS)); delay(5); }
     return PRESS_CANCEL;
   }
   return PRESS_TAP;
@@ -612,6 +625,8 @@ bool handleTestSwitch(const String& cmd) {
 
   String rest = cmd.substring(n);
   rest.trim();
+  bool preview = rest.endsWith("?");
+  if (preview) { rest.remove(rest.length() - 1); rest.trim(); }
   long holdS = 0;
   if (rest.length()) {
     holdS = rest.toInt();
@@ -632,6 +647,7 @@ bool handleTestSwitch(const String& cmd) {
     t += len + gapMs;
   }
   vpCount = n;
+  vpPreview = preview;
   Serial.printf("STATUS:TEST_SWITCH:%d_PRESS%s", n, n == 1 ? "" : "ES");
   if (holdS) Serial.printf(":LAST_HELD_%lds", holdS);
   Serial.println();
@@ -657,8 +673,8 @@ bool handleTestSwitch(const String& cmd) {
 // or from the computer only when no fob is bound yet or the bound fob is in range.
 // ---------------------------------------------------------------------------
 // PROTO = configurator protocol level, so the page can tell when the hub needs re-flashing.
-// 2 = slot names, switch EVENT lines, extra key tokens. 3 = LED reports. 4 = RANGE and LOCK reports.
-#define HR_PROTOCOL 4
+// 2 = slot names, switch EVENT lines, extra key tokens. 3 = LED reports. 4 = RANGE and LOCK reports. 5 = "?" preview presses.
+#define HR_PROTOCOL 5
 
 void sendConfig() {
   Serial.printf("PROTO:%d\n", HR_PROTOCOL);
@@ -958,11 +974,17 @@ void loop() {
     delay(5);
   }
 
+#if SERIAL_TEST_SWITCH
+  bool preview = vpPreview;
+  vpPreview = false;
+#else
+  const bool preview = false;
+#endif
   // Report every gesture so the configurator can show that the switch is wired up.
   // (Only gesture names go out, never slot contents.)
   if (res == PRESS_TAP) {
     const char* why = configMode ? "CONFIG_MODE" : (!canType || !userInRange) ? "FOB_OUT_OF_RANGE"
-                    : taps > MAX_SLOTS ? "TOO_MANY" : !secrets.slots[taps - 1][0] ? "EMPTY_SLOT" : "TYPING";
+                    : taps > MAX_SLOTS ? "TOO_MANY" : !secrets.slots[taps - 1][0] ? "EMPTY_SLOT" : preview ? "PREVIEW" : "TYPING";
     Serial.printf("EVENT:TAPS:%d:%s\n", taps, why);
   } else {
     Serial.printf("EVENT:%s\n", res == PRESS_CANCEL ? "CANCEL" : res == PRESS_CONFIG ? "HOLD_CONFIG" : "HOLD_RESTART");
@@ -973,6 +995,8 @@ void loop() {
   } else if (res == PRESS_CONFIG) {
     if (configMode) exitConfigMode("SWITCH");
     else enterConfigMode("SWITCH");
+  } else if (res == PRESS_TAP && preview) {
+    if (taps <= MAX_SLOTS) delay(600);   // colour check only: show the slot colour a moment, type nothing
   } else if (res == PRESS_TAP && canType && userInRange && taps <= MAX_SLOTS) {
     executeMacroSlot(taps - 1);
     while (isPressed()) delay(10);   // if typing was cancelled by a press, wait for release
