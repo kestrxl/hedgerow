@@ -57,6 +57,18 @@ const uint32_t RSSI_RESET_GAP_MS   = 5000;     // restart smoothing if fob unhea
 const uint32_t HID_WAIT_MS         = 250;      // give up on a keystroke after this long
 
 // ---------------------------------------------------------------------------
+// Security options
+// ---------------------------------------------------------------------------
+// Debug lock (APPROTECT): stops a hardware programmer wired to the debug pads on the
+// bottom of the board from reading the stored passwords. Uploading firmware over USB
+// (Arduino IDE or the bootloader drive) keeps working, and so does the serial test switch.
+// It cannot be undone without a programmer doing a full chip erase, so it is off while the
+// hub is still being developed. Set to true for the finished build.
+#define ENABLE_DEBUG_LOCK false
+
+#define SERIAL_LINE_MAX 200     // longest valid command is SETSLOT with a 127 character password
+
+// ---------------------------------------------------------------------------
 // USB HID keyboard
 // ---------------------------------------------------------------------------
 uint8_t const desc_hid_report[] = { TUD_HID_REPORT_DESC_KEYBOARD() };
@@ -190,7 +202,62 @@ bool readFile(const char* path, void* data, size_t len) {
 }
 
 void saveConfig()  { writeFile(CFG_FILE, &cfg, sizeof(cfg)); }
-void saveSecrets() { writeFile(SEC_FILE, &secrets, sizeof(secrets)); }
+
+// Physically erase the whole internal filesystem, then write the settings and passwords back.
+// LittleFS never overwrites in place: deleting or replacing a file leaves the old bytes in
+// flash until that block happens to be reused. Erasing everything on each password change
+// means a changed or cleared password cannot be recovered from the chip later.
+// Takes under a second. A power cut in that moment loses the settings and fob binding,
+// which fails safe (an unbound hub never types).
+void rewriteStorage() {
+  InternalFS.end();
+  flash_nrf5x_flush();
+  for (uint32_t p = 0; p < HR_FS_PAGES; p++) {
+    flash_nrf5x_erase(HR_FS_ADDR + p * FLASH_NRF52_PAGE_SIZE);
+  }
+  InternalFS.begin();   // finds blank flash, formats and mounts
+  saveConfig();
+  bool any = false;
+  for (int i = 0; i < MAX_SLOTS; i++) if (secrets.slots[i][0]) any = true;
+  if (any) writeFile(SEC_FILE, &secrets, sizeof(secrets));
+}
+
+void saveSecrets() { rewriteStorage(); }
+
+// Settings read from flash get the same limits as settings sent by the configurator,
+// so a damaged settings file can never widen the range (e.g. a threshold of -127 dBm).
+long clampL(long v, long lo, long hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+void sanitizeConfig() {
+  cfg.fobId[FOB_ID_LEN - 1] = '\0';
+  cfg.rssiThreshold    = clampL(cfg.rssiThreshold, -100, -30);
+  cfg.debounceMs       = clampL(cfg.debounceMs, 5, 500);
+  cfg.tapGapMs         = clampL(cfg.tapGapMs, 150, 3000);
+  cfg.cancelHoldMs     = clampL(cfg.cancelHoldMs, 500, ACTION_HOLD_MS - 1000);
+  cfg.typeDelayMs      = clampL(cfg.typeDelayMs, 5, 500);
+  cfg.autoLockDelayMs  = clampL(cfg.autoLockDelayMs, 1000, 600000);
+  cfg.osType           = clampL(cfg.osType, 0, 2);
+}
+
+// Overwrite a String's characters before it is freed, so a password does not linger in RAM.
+void wipeString(String& s) {
+  if (s.length()) memset((void*)s.c_str(), 0, s.length());
+}
+
+// Locks the chip's debug port (see ENABLE_DEBUG_LOCK). Runs before Bluetooth starts,
+// because flash control registers cannot be written directly once it is running.
+// Takes effect from the next restart or power cycle. Does nothing if already locked.
+void lockDebugPort() {
+#if ENABLE_DEBUG_LOCK
+  if ((NRF_UICR->APPROTECT & 0xFF) == 0x00) return;
+  NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Wen;
+  while (!NRF_NVMC->READY) {}
+  NRF_UICR->APPROTECT = 0x00000000;   // PALL = Enabled
+  while (!NRF_NVMC->READY) {}
+  NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Ren;
+  while (!NRF_NVMC->READY) {}
+#endif
+}
 
 void loadAllData() {
   setDefaultConfig();
@@ -199,7 +266,7 @@ void loadAllData() {
   HubConfig tmp;
   if (readFile(CFG_FILE, &tmp, sizeof(tmp)) && tmp.magic == CFG_MAGIC && tmp.version == CFG_VERSION) {
     cfg = tmp;
-    cfg.fobId[FOB_ID_LEN - 1] = '\0';
+    sanitizeConfig();
   }
   if (!readFile(SEC_FILE, &secrets, sizeof(secrets))) {
     memset(&secrets, 0, sizeof(secrets));
@@ -211,13 +278,7 @@ void loadAllData() {
 // Deleting a LittleFS file only unlinks it, the old bytes stay in flash until reused.
 void wipeAllCredentials() {
   memset(&secrets, 0, sizeof(secrets));
-  InternalFS.end();
-  flash_nrf5x_flush();
-  for (uint32_t p = 0; p < HR_FS_PAGES; p++) {
-    flash_nrf5x_erase(HR_FS_ADDR + p * FLASH_NRF52_PAGE_SIZE);
-  }
-  InternalFS.begin();   // finds blank flash, formats and mounts
-  saveConfig();
+  rewriteStorage();
   Serial.println("STATUS:ALL_PASSWORDS_WIPED");
 }
 
@@ -505,8 +566,6 @@ void sendConfig() {
   for (int i = 0; i < MAX_SLOTS; i++) Serial.printf("SCOL:%d:0x%06lX\n", i, cfg.slotColours[i]);
 }
 
-long clampL(long v, long lo, long hi) { return v < lo ? lo : (v > hi ? hi : v); }
-
 bool parseSlotAndColour(const String& args, int& slot, uint32_t& col, int& afterColour) {
   int c1 = args.indexOf(':');
   if (c1 < 0) return false;
@@ -518,9 +577,36 @@ bool parseSlotAndColour(const String& args, int& slot, uint32_t& col, int& after
   return slot >= 0 && slot < MAX_SLOTS;
 }
 
+// Collects one command line without pausing the main loop (readStringUntil could stall it
+// for a second per partial line). Lines longer than any real command are thrown away whole,
+// so software on the computer cannot fill up the hub's memory.
+char     serialBuf[SERIAL_LINE_MAX + 1];
+uint16_t serialLen = 0;
+bool     serialOverflow = false;
+
+bool readSerialLine(String& out) {
+  while (Serial.available()) {
+    int c = Serial.read();
+    if (c < 0) break;
+    if (c == '\n') {
+      bool ok = !serialOverflow;
+      serialBuf[serialLen] = '\0';
+      if (ok) out = serialBuf;
+      memset(serialBuf, 0, sizeof(serialBuf));
+      serialLen = 0;
+      serialOverflow = false;
+      if (!ok) Serial.println("ERR:LINE_TOO_LONG");
+      return ok;
+    }
+    if (serialLen < SERIAL_LINE_MAX) serialBuf[serialLen++] = (char)c;
+    else serialOverflow = true;
+  }
+  return false;
+}
+
 void handleSerialCommands() {
-  if (!Serial.available()) return;
-  String cmd = Serial.readStringUntil('\n');
+  String cmd;
+  if (!readSerialLine(cmd)) return;
   cmd.trim();
   if (cmd.length() == 0) return;
   lastSerialMs = millis();
@@ -579,16 +665,24 @@ void handleSerialCommands() {
     if (!parseSlotAndColour(args, slot, col, after)) { Serial.println("ERR:BAD_SLOT"); return; }
     if (isSlot && cfg.fobId[0] == '\0') { Serial.println("ERR:BIND_FOB_FIRST"); return; }
 
-    cfg.slotColours[slot] = col;
-    saveConfig();
     if (isSlot) {
       String macro = args.substring(after);
-      if (macro.length() > SLOT_LEN - 1) { Serial.println("ERR:TOO_LONG_MAX_127"); return; }
-      memset(secrets.slots[slot], 0, SLOT_LEN);
-      strncpy(secrets.slots[slot], macro.c_str(), SLOT_LEN - 1);
-      saveSecrets();
-      Serial.printf(macro.length() ? "STATUS:SLOT_%d_SAVED\n" : "STATUS:SLOT_%d_CLEARED\n", slot + 1);
+      bool tooLong = macro.length() > SLOT_LEN - 1;
+      bool hadText = macro.length() > 0;
+      if (!tooLong) {
+        cfg.slotColours[slot] = col;
+        memset(secrets.slots[slot], 0, SLOT_LEN);
+        strncpy(secrets.slots[slot], macro.c_str(), SLOT_LEN - 1);
+      }
+      wipeString(macro);
+      wipeString(args);
+      wipeString(cmd);
+      if (tooLong) { Serial.println("ERR:TOO_LONG_MAX_127"); return; }
+      saveSecrets();   // also saves the colour
+      Serial.printf(hadText ? "STATUS:SLOT_%d_SAVED\n" : "STATUS:SLOT_%d_CLEARED\n", slot + 1);
     } else {
+      cfg.slotColours[slot] = col;
+      saveConfig();
       Serial.printf("STATUS:SLOT_%d_COLOUR_SAVED\n", slot + 1);
     }
     sendConfig();
@@ -652,6 +746,7 @@ void setup() {
   }
 
   Serial.begin(115200);
+  lockDebugPort();
   InternalFS.begin();
   loadAllData();
   setLed(getIdleLed());

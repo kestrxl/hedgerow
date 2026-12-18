@@ -66,12 +66,13 @@ Binding a different fob keeps the passwords only if the current fob is nearby. B
 - Reading passwords off the device by plugging it in. There is no USB drive and no command that returns a password.
 - Someone pressing the switch while the user is away from the desk.
 - Leaving the computer unlocked when the user moves away.
-- Recovering wiped passwords: a wipe erases the storage flash pages, it does not just delete the file.
+- Recovering old passwords: a wipe, and every password save or clear, erases the storage flash pages and writes them fresh, so no old copy is left behind in the chip.
+- Flooding the hub over USB: over-long serial lines are thrown away without being stored.
 
 **Does not protect against** someone with time, a laptop and some skill:
 - **Firmware replacement.** Anyone who can plug the hub into a computer can put it into update mode (from software, or by double-tapping reset) and load their own firmware, which could then read the stored passwords. The bootloader on this board does not require signed firmware. Treat the hub like a written password list kept in a locked drawer: safe from casual access, not from a determined attacker.
 - **Fob copying.** The fob is recognised by its address, iBeacon ID or name, which it broadcasts openly. Someone with a Bluetooth sniffer and a second device could imitate it.
-- **Debug port.** The chip's debug pins (on the bottom of the board) can read memory unless debug access protection is turned on.
+- **Debug port.** The chip's debug pins (on the bottom of the board) can read memory unless debug access protection is turned on. The firmware can turn it on: set `ENABLE_DEBUG_LOCK` to `true` near the top of the firmware for the finished build. USB uploads keep working after that, but only a full chip erase with a hardware programmer can unlock it, so it is off while the hub is being developed.
 
 Planned: a standalone 3D-printed beacon built from a second XIAO nRF52840. That also opens the door to a fob that answers a cryptographic challenge instead of just broadcasting an ID, which would stop fob copying.
 
