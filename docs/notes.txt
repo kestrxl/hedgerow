@@ -1,0 +1,28 @@
+That is a huge accessibility upgrade! Turning the Shrub Hub (which normally handles 3 separate adaptive switches/buttons) into a single-switch multi-tap controller for up to 8 functions is a classic, super impactful assistive tech adaptation—especially for users who only have reliable movement for a single switch (like a head switch, sip-and-puff, or single finger tap) rather than three separate physical buttons.
+In the open-source assistive tech world, what you built is a textbook functional fork:
+• Why it stays separate: Someone who can press 3 separate buttons still wants the standard Shrub Hub firmware for instant, single-press actions.
+• Why your fork is gold: Someone with single-switch access now has an alternative firmware option on the exact same hardware to get 8 functions out of 1 switch.
+
+How to Make Your Fork Easy for Other Makers to Find & Use
+
+If you haven't already, putting your modified firmware in a public fork on your GitHub (and linking it on your new GitHub Pages portfolio!) makes it effortless for Makers Making Change or another assistive tech maker to pick up:
+1. Name the fork clearly: e.g., Shrub-Hub-Single-Switch-8-Function so people immediately see what makes it different.
+2. Add a quick "Tap Map" in the README.md: A simple bullet list showing what 1 tap, 2 taps, 3 taps, etc. (or short vs. long presses) trigger so another maker doesn't have to read the code to figure out how to use it.
+3. Cross-link it on your portfolio: When you build one of your 7–8 sub-pages on your new GitHub Pages site for this project, you can include photos of the Shrub Hub, explain the single-switch accessibility problem it solves, and link straight to your GitHub fork for the firmware!
+Would you like a quick README.md template tailored for your Shrub Hub single-switch fork, or do you want to start drafting the HTML sub-page to showcase it on your new portfolio?
+
+I did it because the one I had is broken and only acepting one input :P
+
+Haha, necessity really is the mother of invention—turning two dead input ports into an 8-function single-switch upgrade is peak maker engineering! Honestly, that makes the story even better because it doubles as both a single-switch accessibility adaptation and a way to salvage hardware with damaged ports.
+When you write up the sub-page for this on your new GitHub Pages portfolio, definitely keep that backstory in there—makers love a good "two ports broke, so I programmed one port to do 8 jobs" origin story.
+If you want to start building out your new portfolio, I can:
+Generate a ready-to-paste index.html and subpage-template.html starter set (with the auto-linking script and zero-effort styling ready to go)Draft a sample sub-page for your Shrub Hub mod so you can see how photos, lists, and links look with the styling
+Let me know what you'd like to tackle next!
+
+I did a lot of AT testing(I'm an ATP) for the shrub hub development so I had an early model I keep around for testing code modifications. I was the one who pushed for accessible code I can edit via teamviewer for a client
+
+Being an Assistive Technology Professional (ATP) who actually field-tested the early Shrub Hub models explains everything! Pushing for code that can be edited remotely over TeamViewer is a massive quality-of-life requirement in real-world AT—when a client's needs change or a switch mapping needs tweaking, being able to hop in remotely and adjust a plain-text config/script instead of mailing hardware back and forth saves everyone days of downtime.
+That prototype on your desk has some serious mileage on it—from early ATP testing, to remote TeamViewer client support, to getting repurposed into a single-switch 8-function controller when two ports gave out. That is exactly the kind of practical, real-world AT engineering story that makes a portfolio stand out.
+Whenever you're ready to start moving your projects over from Google Sites, let me know if you'd like me to generate:
+• The complete, accessible index.html and subpage-template.html starter files (with the auto-linking script and zero-effort styling ready for VS Code)
+• A starter sub-page layout for your Shrub Hub firmware fork so you can see how your photos, tap-mapping lists, and GitHub links fit together
