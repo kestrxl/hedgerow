@@ -267,7 +267,7 @@ const FRIENDLY = {
 // ---------------------------------------------------------------- serial
 let port = null, writer = null, reader = null, connected = false, configActive = false;
 let writeChain = Promise.resolve();
-let expectRestart = false, lastPortInfo = null;
+let expectRestart = false, lastPortInfo = null, helloSeen = false;
 const enc = new TextEncoder();
 
 function send(text) {
@@ -284,7 +284,14 @@ async function connect() {
     port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     await port.setSignals({ dataTerminalReady: true }).catch(() => {});
-  } catch (e) { if (e.name !== "NotFoundError") { logMsg("Could not open port: " + e.message); sErr(); } return; }
+  } catch (e) {
+    if (e.name === "NotFoundError") return;   // picker closed without choosing
+    logMsg(e.name === "InvalidStateError" || /open|busy|access/i.test(e.message)
+      ? "That port is busy. Close the Arduino IDE Serial Monitor (or any other page using the hub) and press Connect again."
+      : "Could not open port: " + e.message);
+    port = null; sErr(); return;
+  }
+  logMsg("Port open, talking to the hub…");
   await startSession();
 }
 
@@ -294,18 +301,35 @@ async function startSession() {
   connected = true;
   setConnected();
   readLoop();
+  helloSeen = false;
+  setTimeout(() => {
+    if (connected && !helloSeen) { logMsg("The hub isn't answering. Check you picked the hub's port, or unplug it, plug it back in and press Connect."); sErr(); }
+  }, 3000);
   await send("HELLO");
   await send("ENTER_CONFIG");
 }
 
+// Resolves after ms even if the promise never settles (a hub that stopped answering).
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+
+let disconnecting = false;
 async function disconnect() {
-  if (!port) return;
-  try { if (configActive) await send("EXIT_CONFIG"); await writeChain; } catch (e) {}
-  try { reader && await reader.cancel(); } catch (e) {}
+  if (!port || disconnecting) return;
+  disconnecting = true;
+  const btn = document.getElementById("disconnectBtn");
+  btn.disabled = true; btn.textContent = "Finishing…";
+  logMsg(configActive ? "Leaving config mode and disconnecting…" : "Disconnecting…");
+  try { if (configActive) await withTimeout(send("EXIT_CONFIG"), 1500); await withTimeout(writeChain, 1500); } catch (e) {}
+  // Mark as disconnected BEFORE cancelling the reader, or the read loop would grab the port again
+  // straight away and spin forever (this is what froze the page).
+  connected = false;
+  try { reader && await withTimeout(reader.cancel(), 1500); } catch (e) {}
   try { writer && writer.releaseLock(); } catch (e) {}
-  try { await port.close(); } catch (e) {}
-  port = writer = reader = null; lastPortInfo = null; connected = false; setConfigActive(false); setConnected();
-  logMsg("Disconnected."); sInfo();
+  try { await withTimeout(port.close(), 2000); } catch (e) {}
+  port = writer = reader = null; lastPortInfo = null; setConfigActive(false); setConnected();
+  btn.textContent = "Finish and disconnect";
+  disconnecting = false;
+  logMsg("Finished. The hub is back to normal use and can be unplugged."); sOk();
 }
 
 async function readLoop() {
@@ -327,7 +351,7 @@ async function readLoop() {
           }
         }
       } finally { reader.releaseLock(); }
-      if (!connected) break;
+      if (!connected || disconnecting) break;
     }
   } catch (e) {
     if (connected) {
@@ -370,7 +394,7 @@ function handleLine(line) {
   if (line.startsWith("FOB:")) { const f = line.slice(4); document.getElementById("fobId").textContent = f === "NONE" ? "none" : f; return; }
   if (line.startsWith("SLOTS:")) { slotFlags = line.slice(6); renderSlotFlags(); return; }
   if (line.startsWith("SCOL:")) { const [, i, c] = line.split(":"); setColourSelect(document.getElementById("scol_" + i), parseInt(c, 16)); return; }
-  if (line.startsWith("HELLO:")) { const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
+  if (line.startsWith("HELLO:")) { helloSeen = true; logMsg("Hub found, firmware " + line.split(":")[2] + "."); const v = line.split(":")[2]; document.getElementById("connStatus").textContent = "Connected (firmware " + v + ")"; return; }
 
   if (line.startsWith("STATUS:RESTARTING")) { expectRestart = true; sInfo(); }
   else if (line.startsWith("STATUS:CONFIG_ACTIVE")) { setConfigActive(true); send("GETCFG"); sOk(); }
