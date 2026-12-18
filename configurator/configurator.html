@@ -52,6 +52,13 @@
   #osk button { padding: .45rem 0; font: 1rem ui-monospace, Consolas, monospace; }
   #osk button.wide { grid-column: span 2; font-family: inherit; font-size: .85rem; }
   #osk button.on { background: var(--accent); color: var(--accent-text); }
+  .kbsw { display: flex; align-items: center; gap: .9rem; margin-top: .75rem; padding: .6rem .8rem; border: 1px dashed var(--border); border-radius: 8px; }
+  .kbsw .dot { width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--panel2); border: 2px solid var(--border); flex: none; transition: background .1s; }
+  .kbsw .dot.down { background: var(--accent); border-color: var(--accent); }
+  .kbsw .dot.cancel { background: var(--danger); border-color: var(--danger); }
+  .kbsw .dot.config { background: var(--ok); border-color: var(--ok); }
+  .kbsw .dot.restart { background: var(--warn); border-color: var(--warn); }
+  .kbsw .count { font-size: 1.6rem; font-weight: 700; min-width: 2ch; text-align: center; }
   #progStatus { min-height: 1.5em; font-weight: 600; }
   #progStatus.busy { color: var(--warn); } #progStatus.ok { color: var(--ok); } #progStatus.bad { color: var(--danger); }
   .slotlist { list-style: none; padding: 0; margin: .75rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .25rem 1rem; }
@@ -107,7 +114,15 @@
       <button id="testPressBtn" disabled>Test press</button>
       <button id="testHoldBtn" disabled title="Holds for 2 seconds, like a cancel">Test hold (cancel)</button>
     </div>
-    <p class="hint">Acts exactly like the real switch, so it types for real if the fob is in range. After pressing, click into
+    <div class="kbsw" aria-live="polite">
+      <div class="dot" id="kbDot" aria-hidden="true"></div>
+      <div class="count" id="kbCount" title="Taps counted">0</div>
+      <div><strong id="kbStage">Backslash key = switch</strong><br>
+        <span class="hint" id="kbHint" style="margin:0">Press or hold <kbd>\</kbd> anywhere on this page except in a text box. Tap 1 to 8 times,
+          hold for cancel, hold 10 s for config mode, or tap then hold 10 s to restart. Nothing types while in config mode;
+          use Test press below to test typing.</span></div>
+    </div>
+    <p class="hint">Test press acts exactly like the real switch, so it types for real if the fob is in range. After pressing, click into
       the box you want typed into before the countdown ends. Config mode is paused for the test and comes back by itself.
       <kbd>Esc</kbd> stops the countdown.</p>
   </section>
@@ -477,6 +492,64 @@ async function runTest(cmd) {
 document.getElementById("testPressBtn").addEventListener("click", () => runTest("\\".repeat(+document.getElementById("testTaps").value)));
 document.getElementById("testHoldBtn").addEventListener("click", () => runTest("\\2"));
 
+// Backslash key as the switch. The gesture is timed here (same rules as the hub), shown live,
+// then sent to the hub's serial test switch as one line, e.g. "\\\" = 3 taps, "\\10" = tap then hold 10 s.
+let cfgTapGap = 400, cfgCancelHold = 2000;
+const kb = { down: false, start: 0, taps: 0, timer: null, tick: null };
+const kbDot = document.getElementById("kbDot"), kbCount = document.getElementById("kbCount"), kbStage = document.getElementById("kbStage");
+function kbHeldStage(ms, priorTaps) {
+  if (ms >= 10000 && priorTaps === 0) return ["config", "Hold: config mode (let go now)"];
+  if (ms >= 10000 && priorTaps === 1) return ["restart", "Tap + hold: restart (let go now)"];
+  if (ms > cfgCancelHold) return ["cancel", `Hold: cancel${priorTaps <= 1 ? ", keep holding to 10 s for " + (priorTaps ? "restart" : "config mode") : ""}`];
+  return ["down", "Pressed"];
+}
+function kbIsTyping(t) {
+  return t && (t.isContentEditable || t.tagName === "TEXTAREA" ||
+    (t.tagName === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(t.type)));
+}
+function kbSend(taps, holdMs) {
+  let line = "\\".repeat(Math.min(9, taps + (holdMs ? 1 : 0)));
+  if (holdMs) line += Math.min(15, Math.max(Math.ceil(cfgCancelHold / 1000), Math.floor(holdMs / 1000)));
+  if (connected) send(line);
+  else document.getElementById("switchStatus").textContent = "Not connected, the hub did not get that.";
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== "\\" || e.ctrlKey || e.altKey || e.metaKey || kbIsTyping(e.target)) return;
+  e.preventDefault();
+  if (e.repeat || kb.down) return;
+  clearTimeout(kb.timer);
+  if (kb.taps === 0) kbCount.textContent = "0";
+  kb.down = true; kb.start = performance.now();
+  kbDot.className = "dot down"; kbStage.textContent = "Pressed"; sInfo();
+  let lastStage = "down";
+  kb.tick = setInterval(() => {
+    const [cls, text] = kbHeldStage(performance.now() - kb.start, kb.taps);
+    kbDot.className = "dot " + cls;
+    kbStage.textContent = text + ` (${((performance.now() - kb.start) / 1000).toFixed(1)} s)`;
+    if (cls !== lastStage) { lastStage = cls; sInfo(); }
+  }, 100);
+});
+document.addEventListener("keyup", e => {
+  if (e.key !== "\\" || !kb.down) return;
+  e.preventDefault();
+  clearInterval(kb.tick); kb.down = false;
+  const held = performance.now() - kb.start;
+  if (held <= cfgCancelHold) {
+    kb.taps++; kbCount.textContent = kb.taps; kbDot.className = "dot";
+    kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""}…`;
+    kb.timer = setTimeout(() => {   // no new press within the tap gap: sequence done
+      kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""} sent to the hub`;
+      kbSend(kb.taps, 0); kb.taps = 0;
+    }, cfgTapGap);
+  } else {
+    const [cls, text] = kbHeldStage(held, kb.taps);
+    kbStage.textContent = text.replace(/ \(let go now\)|, keep.*$/, "") + " sent to the hub";
+    kbDot.className = "dot " + cls;
+    kbSend(kb.taps, held); kb.taps = 0;
+    setTimeout(() => { if (!kb.down) kbDot.className = "dot"; }, 800);
+  }
+});
+
 function onSwitchEvent(ev) {
   if (testRun) testRun.gotEvent();
   let text;
@@ -588,7 +661,7 @@ document.getElementById("rssi").addEventListener("input", updateMark);
 function onCfg(s) {
   const v = s.split(",");
   const set = (id, val) => document.getElementById(id).value = val;
-  savedRssi = +v[0];
+  savedRssi = +v[0]; cfgTapGap = +v[2] || 400; cfgCancelHold = +v[3] || 2000;
   set("rssi", +v[0]); set("debounce", +v[1]); set("tapGap", +v[2]); set("cancelHold", +v[3]);
   set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000);
   document.getElementById("idleOn").checked = v[6] === "1";
