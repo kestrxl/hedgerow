@@ -36,6 +36,8 @@
   button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  .colpick { flex-wrap: nowrap; } .colpick select { flex: 1 1 auto; min-width: 0; } .colpick .swatch { flex: none; }
+  .colpick select.style { flex: 0 1 7.5rem; }
   .status { font-weight: 600; }
   .pill { display: inline-block; padding: .05rem .55rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
           border: 1px solid var(--border); background: var(--panel2); }
@@ -70,13 +72,13 @@
   table.summary .swatch { margin-right: .4rem; }
   .blinkdot { animation: blink .2s steps(1) infinite; } .slowblink { animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: .2; } }   /* dims rather than vanishes, so the colour is always readable */
-  .slotcircles { display: flex; gap: .6rem; margin: .25rem 0 .9rem; flex-wrap: wrap; }
+  .slotcircles { display: flex; gap: .9rem; margin: .25rem 0 1.9rem; flex-wrap: wrap; }
   .slotcircles button { width: 3rem; height: 3rem; border-radius: 50%; padding: 0; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; border: 3px solid transparent;
                         position: relative; }
   .slotcircles button[aria-checked=true] { outline: 3px solid var(--focus); outline-offset: 3px; transform: scale(1.12); }
   .slotcircles button.empty { opacity: .45; }
-  .slotcircles button .nm { position: absolute; top: 3.35rem; left: 50%; transform: translateX(-50%); font-size: .7rem; color: var(--muted);
-                            white-space: nowrap; max-width: 5rem; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .slotcircles button .nm { position: absolute; top: 3.35rem; left: 50%; transform: translateX(-50%); font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 3.8rem; text-shadow: none;
+                            white-space: nowrap; max-width: 3.6rem; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
   .dots { display: flex; gap: .45rem; margin: .4rem 0 .2rem; }
   .dots span { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--muted); }
   .toggle { gap: .6rem; margin-bottom: .6rem; }
@@ -196,7 +198,7 @@
         <div class="field"><label for="progName">Name (shown here only, e.g. Bank)</label>
           <input type="text" id="progName" maxlength="23" spellcheck="false"></div>
         <div class="field"><label for="progCol">LED colour while tapping</label>
-          <span class="row"><select id="progCol"></select><span class="swatch" data-for="progCol"></span></span></div>
+          <span class="row colpick"><select id="progCol"></select><span class="swatch" data-for="progCol"></span></span></div>
       </div>
       <div class="prog">
         <div class="field"><label for="progPw">Password or macro</label>
@@ -221,7 +223,7 @@
     </form>
     <ul class="slotlist" id="slotList" aria-label="Slot overview"></ul>
     <div class="row" style="margin-top:.6rem"><button type="button" id="rainbowBtn">Use rainbow slot colours</button>
-      <span class="hint" style="margin:0">Red, orange, yellow, green, blue, indigo, violet, magenta for slots 1 to 8, warm white idle, LED off when out of range.</span></div>
+      <span class="hint" style="margin:0">Red, orange, yellow, green, blue, indigo, violet, magenta for slots 1 to 8; red cancel, yellow config, white restart, LED off when out of range.</span></div>
   </section>
 
   <form id="settingsForm">
@@ -240,20 +242,29 @@
         <span class="row"><input type="number" id="actionHold" min="3000" max="30000" step="500" value="10000" style="width:7rem">
         <button type="button" class="timetest" data-test="long">Test</button></span></div>
       <div class="field"><label for="debounce">Debounce / tremor filter (ms)</label>
-        <input type="number" id="debounce" min="5" max="500" value="50"></div>
+        <span class="row"><input type="number" id="debounce" min="5" max="500" value="50" style="width:7rem">
+        <button type="button" class="timetest" data-test="debounce">Test</button></span></div>
       <div class="field"><label for="typeDelay">Delay per typed character (ms)</label>
-        <input type="number" id="typeDelay" min="5" max="500" value="80"></div>
-      <div class="field"><label for="rssi">Unlock threshold (dBm, closer to 0 = must be nearer)</label>
+        <span class="row"><input type="number" id="typeDelay" min="5" max="500" value="80" style="width:7rem">
+        <button type="button" class="timetest" data-test="keys">Test</button></span></div>
+      <div class="field"><label for="rssi">Beacon strength threshold (dBm, closer to 0 = must be nearer)</label>
         <input type="number" id="rssi" min="-100" max="-30" value="-62"></div>
     </div>
     <div id="timeTestBox" class="timetestbox" hidden aria-live="polite">
       <strong id="ttTitle"></strong>
       <p class="hint" id="ttHelp" style="margin:.2rem 0 .5rem"></p>
-      <div class="row">
+      <div class="row" id="ttPadRow">
         <button type="button" id="ttPad" class="bigswitch small">Press</button>
-        <div><div class="dots" id="ttDots" aria-hidden="true"></div><div id="ttReadout" class="status"></div></div>
+        <div class="dots" id="ttDots" aria-hidden="true"></div>
       </div>
-      <div class="row" style="margin-top:.5rem"><button type="button" id="ttUse" class="primary" disabled>Use it</button>
+      <div id="ttKeysArea" hidden>
+        <label for="ttKeys">Test box</label>
+        <input type="text" id="ttKeys" form="ttNoForm" autocomplete="off" spellcheck="false" placeholder="Type here, or have the hub type a slot here">
+        <div class="row" style="margin-top:.5rem"><label for="ttKeysSlot">Hub types</label><select id="ttKeysSlot"></select>
+          <button type="button" id="ttKeysHub">Type it here</button></div>
+      </div>
+      <div id="ttReadout" class="status" style="margin-top:.7rem"></div>
+      <div class="row" style="margin-top:1.1rem"><button type="button" id="ttUse" class="primary" disabled>Use it</button>
         <button type="button" id="ttAgain">Try again</button><button type="button" id="ttClose">Done</button></div>
     </div>
     <h3>Functions</h3>
@@ -266,26 +277,35 @@
           <option value="1">macOS (Ctrl + Cmd + Q)</option>
           <option value="2">None (phone or tablet)</option>
         </select></div>
-      <div class="field"><label><input type="checkbox" id="noBeacon"> Work without the beacon (fob) <span class="nextfw">next firmware</span></label>
-        <span class="hint" style="margin:0">For when the phone is away for repair or its battery is low.</span></div>
+      <div class="field"><label><input type="checkbox" id="noBeacon"> Work without the beacon (fob) <span class="nextfw">next firmware</span></label></div>
     </div>
     <p id="noBeaconWarn" class="warnbox" hidden>The beacon is OFF: anyone who can press the switch can type the stored passwords, and the computer won't lock
-      when you walk away. The LED gives a short warm-white blip every 3 seconds as a reminder. Turn this off as soon as the fob is back.</p>
+      when you walk away. The LED gives a reminder (set in section 5).</p>
     <div class="row" style="margin-top:.5rem"><button type="submit" class="primary saveSettings" id="saveSettingsBtn" disabled>Save settings</button></div>
   </section>
 
   <!-- 5. LEDs -->
   <section id="secLeds" tabindex="-1" aria-labelledby="hLeds">
     <h2 id="hLeds">5. LED</h2>
-    <p class="hint">Slot colours are set per slot in section 3. Signals always blink so they can't be mistaken for a slot.</p>
+    <p class="hint">Slot colours are set per slot in section 3. Signals blink by default so they can't be mistaken for a slot; set any of them to solid or off.</p>
     <div class="grid">
-      <div class="field"><label for="cancelColour">Cancel colour (blinks)</label>
-        <span class="row"><select id="cancelColour"></select><span class="swatch" data-for="cancelColour"></span></span></div>
-      <div class="field"><label for="awayColour">Out of range colour</label>
-        <span class="row"><select id="awayColour"></select><span class="swatch" data-for="awayColour"></span></span></div>
-      <div class="field"><label for="idleColour">Idle colour (when in range)</label>
-        <span class="row"><select id="idleColour"></select><span class="swatch" data-for="idleColour"></span></span></div>
-      <div class="field" style="justify-content:center"><label><input type="checkbox" id="idleOn"> Keep LED lit when idle and in range</label></div>
+      <div class="field"><label for="ledBright">Brightness, all lights <span class="nextfw">next firmware</span></label>
+        <select id="ledBright"><option value="0">Low</option><option value="1" selected>Medium</option><option value="2">High</option></select></div>
+      <div class="field"><label for="idleColour">Idle, fob in range</label>
+        <span class="row colpick"><select id="idleColour"></select><span class="swatch" data-for="idleColour"></span></span></div>
+      <div class="field"><label for="awayColour">Fob out of range</label>
+        <span class="row colpick"><select id="awayColour"></select><span class="swatch" data-for="awayColour"></span></span></div>
+      <div class="field"><label for="cancelColour">Cancel</label>
+        <span class="row colpick"><select id="cancelColour"></select><span class="swatch" data-for="cancelColour"></span>
+        <select id="cancelStyle" class="style" aria-label="Cancel light"><option value="0">Blink</option><option value="1">Solid</option><option value="2">Off</option></select></span></div>
+      <div class="field"><label for="configColour">Config mode <span class="nextfw">next firmware</span></label>
+        <span class="row colpick"><select id="configColour"></select><span class="swatch" data-for="configColour"></span>
+        <select id="configStyle" class="style" aria-label="Config mode light"><option value="0">Blink</option><option value="1">Solid</option><option value="2">Off</option></select></span></div>
+      <div class="field"><label for="restartColour">Restart <span class="nextfw">next firmware</span></label>
+        <span class="row colpick"><select id="restartColour"></select><span class="swatch" data-for="restartColour"></span>
+        <select id="restartStyle" class="style" aria-label="Restart light"><option value="0">Blink</option><option value="1">Solid</option><option value="2">Off</option></select></span></div>
+      <div class="field"><label for="beaconStyle">Beacon-off reminder (warm white) <span class="nextfw">next firmware</span></label>
+        <select id="beaconStyle"><option value="0">Blip every 3 s</option><option value="1">Solid</option><option value="2">Off</option></select></div>
     </div>
     <div class="row" style="margin-top:.5rem"><button type="submit" class="primary saveSettings" disabled>Save settings</button></div>
   </section>
@@ -320,15 +340,13 @@
         <div class="hubname">Hedgerow</div>
         <div class="hubled" id="hubLed" role="img" aria-label="Hub LED: off"></div>
       </div>
-      <div style="margin-left:1.25rem">
-        <div class="dots" id="tapDots" aria-hidden="true"></div>
-        <strong id="kbStage">Ready</strong><br>
-        <span class="hint" style="margin:0">Last result: <span id="switchStatus">nothing yet</span></span>
-      </div>
     </div>
+    <div class="dots" id="tapDots" aria-hidden="true"></div>
+    <strong id="kbStage">Ready</strong><br>
+    <span class="hint" style="margin:0">Last result: <span id="switchStatus">nothing yet</span></span>
     <p class="hint" id="switchHelp">Press <kbd>Space</kbd> (outside a text box) or click and hold the Switch to check the LED colours.
-      This never types anything. Tap 1 to 8 times for a slot's colour (steady); hold 2 s for cancel (quick red blink),
-      <span class="longS">10</span> s for config mode (quick yellow blink), or tap then hold <span class="longS">10</span> s for restart (quick white blink).</p>
+      This never types anything. Tap 1 to 8 times for a slot's colour; hold for cancel, hold <span class="longS">10</span> s for config mode,
+      or tap then hold <span class="longS">10</span> s for restart. Section 6 on Setup lists every signal and its light.</p>
     <div class="row">
       <span class="tlabel" id="lblRange">Fob</span>
       <button id="rangeToggle" class="rangetoggle" role="switch" aria-checked="true" aria-labelledby="lblRange rangeText"><span></span></button>
@@ -602,11 +620,17 @@ if ("serial" in navigator) navigator.serial.addEventListener("connect", async ev
 function createSimHub() {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const st = {
-    cfg: [-62, 50, 400, 2000, 80, 8000, 0, 0x463219, 0x500000, 0x000000, 0, 10000, 0, 0],   // + long hold, lock on, no beacon
-    fob: "", slots: Array(8).fill(""), names: Array(8).fill(""),
+    // 0-10 as today; next firmware adds: 11 long hold, 12 lock on, 13 no beacon, 14 config colour, 15 restart colour,
+    // 16-19 cancel / config / restart / beacon-off light (0 blink, 1 solid, 2 off), 20 brightness (0 low, 1 medium, 2 high)
+    cfg: [-62, 50, 400, 2000, 80, 8000, 0, 0x463219, 0x500000, 0x000000, 0, 10000, 0, 0, 0x3C3C00, 0x3C3C3C, 0, 0, 0, 0, 1],
+    // comes ready to try: bound to its own fob, with obviously fake slots
+    fob: "NAME:HEDGEROW SIM",
+    slots: ["hunter2", "dummy.user{TAB}NotARealPassword1{ENTER}", "Kind regards,{ENTER}Test Person{ENTER}(typed by a button)",
+            "This message was typed by a button. The button would like a raise.", "", "", "", ""],
+    names: ["Just a password", "Login: name, tab, password, enter", "Email sign-off", "Something funny", "", "", "", ""],
     cols: [0x500000, 0x782800, 0x3C3C00, 0x003C00, 0x000050, 0x190064, 0x320064, 0x500050],
     config: false, led: -1, timers: [], busy: false,
-    avg: -127, near: false, lastInZone: 0, lastHeard: 0   // same proximity logic as the firmware
+    avg: -50, near: true, lastInZone: Date.now(), lastHeard: 0   // the fake fob starts next to the hub;   // same proximity logic as the firmware
   };
   let ctl = null, open = false, rDone = false, stream = null;
   const out = text => { if (ctl && open) try { ctl.enqueue(enc.encode(text + "\n")); } catch (e) {} };
@@ -615,16 +639,19 @@ function createSimHub() {
   const noBeacon = () => st.cfg[13] === 1;
   const canUse = () => noBeacon() || inRange();   // beacon off: works anywhere, like the planned firmware
   const hex = n => n.toString(16).toUpperCase().padStart(6, "0");
-  function led(c) { if (c !== st.led) { st.led = c; out("LED:" + hex(c)); } }
+  const scale = c => { const k = [0.5, 1, 2][st.cfg[20]] ?? 1, f = x => Math.min(255, Math.round(x * k));
+    return k === 1 ? c : (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255); };
+  function led(c) { if (c !== st.led) { st.led = c; out("LED:" + hex(scale(c))); } }
+  const styled = (c, style, on) => style === 2 ? 0 : style === 1 ? c : on ? c : 0;   // blink / solid / off
   function idleLed() {
-    if (st.config) return led(Math.floor(Date.now() / 500) % 2 ? 0 : 0x3C3C00);
-    if (noBeacon()) return led(Date.now() % 3000 < 150 ? 0x463219 : 0);   // beacon off: warm-white blip every 3 s
+    if (st.config) return led(styled(st.cfg[14], st.cfg[17], Math.floor(Date.now() / 500) % 2 === 0));
+    if (noBeacon()) return led(styled(0x463219, st.cfg[19], Date.now() % 3000 < 150));   // beacon off: warm-white blip every 3 s
     led(!inRange() ? st.cfg[9] : st.cfg[6] ? st.cfg[7] : 0);
   }
   function sendCfg() {
     out("PROTO:6"); out("TESTSW:1"); out("LED:" + hex(Math.max(st.led, 0))); out("RANGE:" + (inRange() ? 1 : 0));
     const c = st.cfg;
-    out(`CFG:${c[0]},${c[1]},${c[2]},${c[3]},${c[4]},${c[5]},${c[6]},0x${hex(c[7])},0x${hex(c[8])},0x${hex(c[9])},${c[10]},${c[11]},${c[12]},${c[13]}`);
+    out(`CFG:${c[0]},${c[1]},${c[2]},${c[3]},${c[4]},${c[5]},${c[6]},0x${hex(c[7])},0x${hex(c[8])},0x${hex(c[9])},${c[10]},${c[11]},${c[12]},${c[13]},0x${hex(c[14])},0x${hex(c[15])},${c.slice(16).join(",")}`);
     out("FOB:" + (st.fob || "NONE"));
     out("SLOTS:" + st.slots.map(x => x ? "1" : "0").join(""));
     st.cols.forEach((c, i) => out(`SCOL:${i}:0x${hex(c)}`));
@@ -642,7 +669,7 @@ function createSimHub() {
       let m;
       if (text[i] === "{" && (m = text.slice(i).match(/^\{([A-Za-z]+(?::[\d.]+)?)\}/))) {
         const k = m[1].toUpperCase();
-        if (k === "ENTER") { if (el && el.tagName === "TEXTAREA") put("\n"); else if (el && el.form) el.form.requestSubmit(); }
+        if (k === "ENTER") { if (el && el.tagName === "TEXTAREA") put("\n"); else if (el && el.form && el.closest("#viewTest")) el.form.requestSubmit(); }
         else if (k === "TAB") {
           if (el && el.tagName === "TEXTAREA") put("\t");
           else { const f = [...document.querySelectorAll("#viewTest input, #viewTest textarea, #viewTest button, #viewTest select")].filter(x => !x.disabled && x.offsetParent);
@@ -659,7 +686,7 @@ function createSimHub() {
   }
   // Act out a gesture like the firmware does: taps, then an optional hold on the last press
   // Blinking like the firmware: quick red = cancel, quick yellow = config coming, quick white = restart
-  function blinkFor(c, ms) { for (let t = 0; t < ms; t += 100) later(t, () => led((t / 100) % 2 ? 0 : c)); }
+  function blinkFor(c, ms, style) { for (let t = 0; t < ms; t += 100) later(t, () => led(styled(c, style, (t / 100) % 2 === 0))); }
   function gesture(line) {
     const n = line.match(/^\\+/)[0].length;
     let rest = line.slice(n).trim();
@@ -672,20 +699,20 @@ function createSimHub() {
     st.busy = true;
     const taps = holdS ? n - 1 : n;
     let t = 0;
-    for (let k = 0; k < taps; k++) { const c = st.config ? 0x3C3C00 : !canUse() ? st.cfg[9] : st.cols[Math.min(k, 7)]; later(t, () => led(c)); t += 250; }
+    for (let k = 0; k < taps; k++) { const c = st.config ? st.cfg[14] : !canUse() ? st.cfg[9] : st.cols[Math.min(k, 7)]; later(t, () => led(c)); t += 250; }
     if (holdS) {
       const startAt = t, cancelAt = st.cfg[3];
-      later(startAt, () => led(st.config ? 0x3C3C00 : st.cols[Math.min(taps, 7)]));
+      later(startAt, () => led(st.config ? st.cfg[14] : st.cols[Math.min(taps, 7)]));
       for (let ms = cancelAt; ms < holdS * 1000; ms += 100) {
-        const sig = ms >= longMs && taps === 0 ? 0x3C3C00 : ms >= longMs && taps === 1 ? 0x3C3C3C : st.cfg[8];
-        later(startAt + ms, () => led(((ms / 100) | 0) % 2 ? 0 : sig));
+        const [sig, sty] = ms >= longMs && taps === 0 ? [st.cfg[14], st.cfg[17]] : ms >= longMs && taps === 1 ? [st.cfg[15], st.cfg[18]] : [st.cfg[8], st.cfg[16]];
+        later(startAt + ms, () => led(styled(sig, sty, ((ms / 100) | 0) % 2 === 0)));
       }
       t += holdS * 1000;
     }
     later(t + (holdS ? 50 : st.cfg[2]), async () => {
       if (holdS * 1000 >= longMs && taps === 0) { st.config = !st.config; out("EVENT:HOLD_CONFIG"); out(st.config ? "STATUS:CONFIG_ACTIVE:SWITCH" : "STATUS:CONFIG_EXITED:SWITCH"); }
-      else if (holdS * 1000 >= longMs && taps === 1) { out("EVENT:HOLD_RESTART"); out("STATUS:RESTARTING:SWITCH"); blinkFor(0x3C3C3C, 600); st.config = false; later(700, () => out("STATUS:CONFIG_EXITED:RESTART")); }
-      else if (holdS) { out("EVENT:CANCEL"); blinkFor(st.cfg[8], 400); await new Promise(r => setTimeout(r, 400)); }
+      else if (holdS * 1000 >= longMs && taps === 1) { out("EVENT:HOLD_RESTART"); out("STATUS:RESTARTING:SWITCH"); blinkFor(st.cfg[15], 600, st.cfg[18]); st.config = false; later(700, () => out("STATUS:CONFIG_EXITED:RESTART")); }
+      else if (holdS) { out("EVENT:CANCEL"); blinkFor(st.cfg[8], 400, st.cfg[16]); await new Promise(r => setTimeout(r, 400)); }
       else {
         const why = st.config ? "CONFIG_MODE" : !canUse() ? "FOB_OUT_OF_RANGE" : taps > 8 ? "TOO_MANY" : !st.slots[taps - 1] ? "EMPTY_SLOT" : preview ? "PREVIEW" : "TYPING";
         out(`EVENT:TAPS:${taps}:${why}`);
@@ -727,9 +754,10 @@ function createSimHub() {
     if ((m = cmd.match(/^SETNAME:(\d):(.*)$/))) { const i = +m[1]; st.names[i] = m[2].trim().replace(/[^\x20-\x7E]/g, "").slice(0, 23); out(`STATUS:SLOT_${i + 1}_NAME_SAVED`); return sendCfg(); }
     if (cmd.startsWith("SETCFG:")) {
       const v = cmd.slice(7).split(",").map(x => parseInt(x));
-      if ((v.length !== 11 && v.length !== 14) || v.some(isNaN)) return out("ERR:SETCFG_NEEDS_11_OR_14_VALUES");
+      if ((v.length !== 11 && v.length !== 21) || v.some(isNaN)) return out("ERR:SETCFG_NEEDS_11_OR_21_VALUES");
       if (v.length === 11) v.push(...st.cfg.slice(11));   // older pages keep the newer options as they were
       v[11] = Math.min(30000, Math.max(3000, v[11], v[3] + 1000)); v[12] = v[12] ? 1 : 0; v[13] = v[13] ? 1 : 0;
+      for (let k = 16; k <= 19; k++) v[k] = Math.min(2, Math.max(0, v[k])); v[20] = Math.min(2, Math.max(0, v[20]));
       st.cfg = v; out("STATUS:SETTINGS_SAVED"); idleLed(); return sendCfg();
     }
     out("ERR:UNKNOWN_COMMAND");
@@ -788,7 +816,7 @@ document.getElementById("simBtn").addEventListener("click", async () => {
   port = createSimHub();
   await port.open();
   document.getElementById("simBar").hidden = false;
-  logMsg("Simulated hub connected. Nothing is sent to a real device. Bind \"HEDGEROW SIM\" in section 2 to begin.");
+  logMsg("Simulated hub connected. Nothing is sent to a real device. It comes with HEDGEROW SIM already bound and 4 dummy slots to try.");
   await startSession();
 });
 
@@ -885,10 +913,23 @@ const practiceTarget = () => practiceModeBtn.getAttribute("aria-checked") === "t
 const bigSwitch = document.getElementById("bigSwitch"), hubLed = document.getElementById("hubLed");
 let hubLedColour = 0, ledOverride = null;   // override = what the page predicts while you hold the switch
 const CONFIG_LED = 0x3C3C00, RESTART_LED = 0x3C3C3C;
-const blinkFast = c => (Math.floor(performance.now() / 100) % 2) ? 0 : c;
+// Signal lights as set in section 5: colour plus Blink / Solid / Off, and one brightness for everything
+const sigCol = name => parseInt(document.getElementById(name + "Colour").value, 16) || 0;
+const sigStyle = name => +document.getElementById(name + "Style").value || 0;
+function sigShow(name, period = 100) {
+  const c = sigCol(name), st = sigStyle(name);
+  return st === 2 ? 0 : st === 1 ? c : (Math.floor(performance.now() / period) % 2) ? 0 : c;
+}
+const BRIGHT = [0.5, 1, 2];
+function bright(c) {
+  const k = BRIGHT[+document.getElementById("ledBright").value] ?? 1;
+  if (k === 1 || !c) return c;
+  const f = x => Math.min(255, Math.round(x * k));
+  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+}
 // Show the LED about as bright as it really is (the hub runs it dim), so "off" and dim colours look right
 function showLed() {
-  const c = ledOverride ?? hubLedColour;
+  const c = ledOverride !== null ? bright(ledOverride) : hubLedColour;   // the hub's own reports are already at its brightness
   const m = Math.max((c >> 16) & 255, (c >> 8) & 255, c & 255);
   const alpha = Math.min(1, 0.35 + m / 0x50 * 0.65);
   hubLed.style.background = c ? swatchCss(c) : "#111";
@@ -898,10 +939,10 @@ function showLed() {
   hubLed.setAttribute("aria-label", "Hub LED: " + (c ? (name ? name[0].replace("_", " ").toLowerCase() : hex6(c)) : "off"));
 }
 function kbHeldStage(ms, priorTaps) {
-  if (ms >= cfgActionHold && priorTaps === 0) return ["config", "Hold: config mode (let go now)", blinkFast(CONFIG_LED)];
-  if (ms >= cfgActionHold && priorTaps === 1) return ["restart", "Tap + hold: restart (let go now)", blinkFast(RESTART_LED)];
-  if (ms > cfgCancelHold) return ["cancel", "Hold: cancel" + (priorTaps <= 1 ? `, keep holding to ${cfgActionHold / 1000} s for ` + (priorTaps ? "restart" : "config mode") : ""), blinkFast(cfgCancelColour)];
-  return ["down", "Pressed", configActive ? CONFIG_LED : parseInt(slotCols[Math.min(priorTaps, 7)], 16)];
+  if (ms >= cfgActionHold && priorTaps === 0) return ["config", "Hold: config mode (let go now)", sigShow("config")];
+  if (ms >= cfgActionHold && priorTaps === 1) return ["restart", "Tap + hold: restart (let go now)", sigShow("restart")];
+  if (ms > cfgCancelHold) return ["cancel", "Hold: cancel" + (priorTaps <= 1 ? `, keep holding to ${cfgActionHold / 1000} s for ` + (priorTaps ? "restart" : "config mode") : ""), sigShow("cancel")];
+  return ["down", "Pressed", configActive ? sigCol("config") : parseInt(slotCols[Math.min(priorTaps, 7)], 16)];
 }
 function kbIsTyping(t) {
   return t && (t.isContentEditable || ["TEXTAREA", "SELECT"].includes(t.tagName) ||
@@ -939,7 +980,7 @@ function pressEnd() {
     kb.taps++; showDots(kb.taps);
     kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""}…`;
     // the hub's LED stays on the tap colour until the gap runs out, so the page does too
-    ledOverride = configActive ? CONFIG_LED : parseInt(slotCols[Math.min(kb.taps - 1, 7)], 16); showLed();
+    ledOverride = configActive ? sigCol("config") : parseInt(slotCols[Math.min(kb.taps - 1, 7)], 16); showLed();
     kb.timer = setTimeout(() => {   // no new press within the tap gap: sequence done
       kbStage.textContent = `${kb.taps} tap${kb.taps > 1 ? "s" : ""} sent to the hub (colour check, nothing typed)`;
       kbSend(kb.taps, 0); kb.taps = 0;
@@ -1176,17 +1217,20 @@ function onCfg(s) {
   savedRssi = +v[0]; cfgTapGap = +v[2] || 400; cfgCancelHold = +v[3] || 2000; cfgCancelColour = parseInt(v[8], 16);
   set("rssi", +v[0]); set("debounce", +v[1]); set("tapGap", +v[2]); set("cancelHold", +v[3]);
   set("typeDelay", +v[4]); set("autoLock", (+v[5]) / 1000);
-  document.getElementById("idleOn").checked = v[6] === "1";
-  setColourSelect(document.getElementById("idleColour"), parseInt(v[7], 16));
+  // idle "off" in the list is the same as the hub's "keep LED lit when idle" being off
+  setColourSelect(document.getElementById("idleColour"), v[6] === "1" ? parseInt(v[7], 16) : 0);
   setColourSelect(document.getElementById("cancelColour"), parseInt(v[8], 16));
   setColourSelect(document.getElementById("awayColour"), parseInt(v[9], 16));
   set("osType", v[10]);
   // Next-firmware options: long-hold time, lock on/off, work without beacon (14 values instead of 11)
-  fwHasNew = v.length >= 14;
+  fwHasNew = v.length >= 21;
   if (fwHasNew) {
     set("actionHold", +v[11]); cfgActionHold = +v[11] || 10000;
     document.getElementById("lockOn").checked = v[12] === "1";
     document.getElementById("noBeacon").checked = v[13] === "1";
+    setColourSelect(document.getElementById("configColour"), parseInt(v[14], 16));
+    setColourSelect(document.getElementById("restartColour"), parseInt(v[15], 16));
+    set("cancelStyle", +v[16]); set("configStyle", +v[17]); set("restartStyle", +v[18]); set("beaconStyle", +v[19]); set("ledBright", +v[20]);
   }
   cfgNoBeacon = fwHasNew && v[13] === "1"; cfgLockOn = !fwHasNew || v[12] === "1";
   document.getElementById("beaconPill").hidden = !cfgNoBeacon;
@@ -1196,7 +1240,8 @@ function onCfg(s) {
 }
 let fwHasNew = false;
 function applyNewFw() {
-  for (const id of ["actionHold", "lockOn", "noBeacon"]) document.getElementById(id).disabled = !fwHasNew || !configActive;
+  for (const id of ["actionHold", "lockOn", "noBeacon", "ledBright", "configColour", "configStyle", "restartColour", "restartStyle", "cancelStyle", "beaconStyle"])
+    document.getElementById(id).disabled = !fwHasNew || !configActive;
   document.querySelector('[data-test="long"]').disabled = !configActive;
   document.getElementById("newFwNote").hidden = fwHasNew;
   document.querySelectorAll(".nextfw").forEach(e => e.hidden = fwHasNew);
@@ -1429,9 +1474,10 @@ armTwoStep(document.getElementById("progClear"), "Press again to clear this slot
 document.getElementById("rainbowBtn").addEventListener("click", () => {
   if (!configActive) return;
   defaultSlotCols.forEach((c, i) => send(`SETCOL:${i}:${hex6(c)}`));
-  setColourSelect(document.getElementById("idleColour"), COLOURS.WARM_WHITE);
   setColourSelect(document.getElementById("cancelColour"), COLOURS.RED);
   setColourSelect(document.getElementById("awayColour"), COLOURS.OFF);
+  setColourSelect(document.getElementById("configColour"), COLOURS.YELLOW);
+  setColourSelect(document.getElementById("restartColour"), COLOURS.WHITE);
   document.getElementById("settingsForm").requestSubmit();
   setProgStatus("Rainbow colours sent to the hub.", "ok");
 });
@@ -1466,6 +1512,7 @@ function renderSlotCircles() {
     b.classList.toggle("empty", !saved);
     b.setAttribute("aria-checked", i === cur); b.tabIndex = i === cur ? 0 : -1;
     b.setAttribute("aria-label", `${tapsText(i)}, ${slotNames[i] || "no name"}, ${saved ? "saved" : "empty"}`);
+    b.title = `${tapsText(i)}: ${slotNames[i] || "no name"} (${saved ? "saved" : "empty"})`;
     b.disabled = false;
   });
 }
@@ -1477,7 +1524,7 @@ function renderSummary() {
   const g = id => document.getElementById(id), num = id => +g(id).value;
   const dot = (c, cls = "") => c ? `<span class="swatch ${cls}" style="background:${swatchCss(c)}"></span>` : `<span class="swatch"></span>`;
   const esc = t => t.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-  const cancelC = parseInt(g("cancelColour").value, 16), idleC = parseInt(g("idleColour").value, 16), awayC = parseInt(g("awayColour").value, 16);
+  const idleC = parseInt(g("idleColour").value, 16), awayC = parseInt(g("awayColour").value, 16);
   const longS = (num("actionHold") || 10000) / 1000, shortS = num("cancelHold") / 1000;
   const noBeacon = g("noBeacon").checked, lockOn = g("lockOn").checked || !fwHasNew;
   document.querySelectorAll(".longS").forEach(e => e.textContent = cfgActionHold / 1000);
@@ -1489,12 +1536,20 @@ function renderSummary() {
       saved ? `Types slot ${i + 1}${slotNames[i] ? " · " + esc(slotNames[i]) : ""}` : `Nothing (slot ${i + 1} is empty)`,
       dot(parseInt(slotCols[i], 16)) + "steady while tapping"]);
   }
-  rows.push([`Hold ${shortS} s`, "Cancel, nothing typed", dot(cancelC, "blinkdot") + "quick blink"]);
-  rows.push([`Hold ${longS} s`, "Config mode on / off", dot(CONFIG_LED, "blinkdot") + "quick yellow, then " + dot(CONFIG_LED, "slowblink") + "slow yellow while in config"]);
-  rows.push([`Tap, then hold ${longS} s`, "Restart the hub", dot(RESTART_LED, "blinkdot") + "quick white"]);
-  if (noBeacon) rows.push(["Idle (beacon off)", "<strong>Types for anyone; never locks</strong>", dot(0x463219, "slowblink") + "warm-white blip every 3 s"]);
-  else {
-    rows.push(["Idle, fob in range", "Ready to type", g("idleOn").checked ? dot(idleC) + "steady" : dot(0) + "off"]);
+  const sig = (name, words, slow) => {
+    const c = sigCol(name), st = sigStyle(name);
+    if (st === 2 || !c) return dot(0) + "no light";
+    return st === 1 ? dot(c) + "steady" : dot(c, slow ? "slowblink" : "blinkdot") + words;
+  };
+  rows.push([`Hold ${shortS} s`, "Cancel, nothing typed", sig("cancel", "quick blink")]);
+  rows.push([`Hold ${longS} s`, "Config mode on / off", sigStyle("config") === 2 ? sig("config") : sig("config", "quick blink") + " as a warning, then " + sig("config", "slow blink", true) + " while in config"]);
+  rows.push([`Tap, then hold ${longS} s`, "Restart the hub", sig("restart", "quick blink")]);
+  if (noBeacon) {
+    const bs = +g("beaconStyle").value;
+    rows.push(["Idle (beacon off)", "<strong>Types for anyone; never locks</strong>",
+      bs === 2 ? dot(0) + "no light" : bs === 1 ? dot(COLOURS.WARM_WHITE) + "steady warm white" : dot(COLOURS.WARM_WHITE, "slowblink") + "warm-white blip every 3 s"]);
+  } else {
+    rows.push(["Idle, fob in range", "Ready to type", idleC ? dot(idleC) + "steady" : dot(0) + "off"]);
     rows.push(["Idle, fob out of range", "Ignores taps", awayC ? dot(awayC) + "steady" : dot(0) + "off"]);
     rows.push([`Fob gone for ${num("autoLock")} s`, lockOn && g("osType").value !== "2" ? "Locks the computer (" + esc(g("osType").selectedOptions[0].textContent) + ")" : "Nothing (computer lock is off)", "—"]);
   }
@@ -1516,18 +1571,34 @@ const TT = {
   short: { title: "Test: short hold (cancel)", field: "cancelHold",
     help: "Press and hold for what feels like a short, deliberate hold, then let go." },
   long: { title: "Test: long hold (config / restart)", field: "actionHold",
-    help: "Press and hold for what feels like a long hold, then let go. Pick something you won't do by accident." }
+    help: "Press and hold for what feels like a long hold, then let go. Pick something you won't do by accident." },
+  debounce: { title: "Test: debounce / tremor filter", field: "debounce",
+    help: "Press 3 separate times, the way you normally would. Any flicker shorter than 40 ms is listed too; the filter should hide those but never a real press." },
+  keys: { title: "Test: delay per typed character", field: "typeDelay", keys: true,
+    help: "Type in the box, or press Type it here to have the hub type a slot into it. The page measures the time between characters." }
 };
 let ttSuggest = null;
 function ttOpen(kind) {
   tt.kind = kind; tt.presses = []; ttSuggest = null; clearTimeout(tt.endTimer);
   document.getElementById("ttTitle").textContent = TT[kind].title;
-  document.getElementById("ttHelp").textContent = TT[kind].help + " Use the Press button, Space, or the real switch.";
-  ttReadout.textContent = "Waiting for a press…";
+  document.getElementById("ttHelp").textContent = TT[kind].help + (TT[kind].keys ? "" : " Use the Press button, Space, or the real switch.");
+  ttReadout.textContent = TT[kind].keys ? "Waiting for typing…" : "Waiting for a press…";
+  document.getElementById("ttPadRow").hidden = !!TT[kind].keys;
+  document.getElementById("ttKeysArea").hidden = !TT[kind].keys;
+  document.getElementById("ttUse").hidden = !!TT[kind].keys;
+  tt.keyTimes = []; ttKeys.value = "";
   document.getElementById("ttUse").disabled = true;
   [...ttDots.children].forEach(d => { d.style.background = ""; d.style.borderColor = ""; });
   ttDots.hidden = kind !== "taps";
-  ttBox.hidden = false; ttPad.focus();
+  ttBox.hidden = false;
+  if (TT[kind].keys) {
+    const sel = document.getElementById("ttKeysSlot"); sel.innerHTML = "";
+    slotFlags.split("").forEach((f, i) => { if (f === "1") sel.add(new Option(tapsText(i) + (slotNames[i] ? " · " + slotNames[i] : ""), i)); });
+    if (!sel.length) sel.add(new Option("no saved slots", -1));
+    document.getElementById("ttKeysHub").disabled = !connected || !sel.length || sel.value === "-1";
+    ttKeys.focus(); return;
+  }
+  ttPad.focus();
   if (connected && fwProto >= 6) send("SWMUTE:1");   // real switch is measured only, it doesn't act
 }
 function ttCloseBox() {
@@ -1539,7 +1610,8 @@ const round = (v, step) => Math.round(v / step) * step;
 function ttDown(t = performance.now()) {
   if (!tt.kind || tt.downAt) return;
   clearTimeout(tt.endTimer);
-  if (tt.kind !== "taps" || tt.presses.length >= 8) tt.presses = tt.kind === "taps" && tt.presses.length < 8 ? tt.presses : [];
+  if (tt.kind === "debounce") { if (tt.presses.filter(q => q.end - q.start >= 40).length >= 3) tt.presses = []; }
+  else if (tt.kind !== "taps" || tt.presses.length >= 8) tt.presses = tt.kind === "taps" && tt.presses.length < 8 ? tt.presses : [];
   tt.downAt = t; ttPad.classList.add("down"); sInfo();
 }
 function ttUp(t = performance.now()) {
@@ -1561,6 +1633,25 @@ function ttUp(t = performance.now()) {
       document.getElementById("ttUse").textContent = `Use ${ttSuggest} ms`; document.getElementById("ttUse").disabled = false; sOk();
     };
     if (n >= 8) finish(); else tt.endTimer = setTimeout(finish, 2000);
+  } else if (tt.kind === "debounce") {
+    // Everything captured, in order: press lengths and the gaps between them. Under 40 ms counts as flicker.
+    const ev = [];
+    tt.presses.forEach((q, i) => {
+      if (i) ev.push({ kind: "gap", ms: Math.round(q.start - tt.presses[i - 1].end) });
+      ev.push({ kind: "press", ms: Math.round(q.end - q.start) });
+    });
+    const real = tt.presses.filter(q => q.end - q.start >= 40).length;
+    const flick = ev.filter(e => e.ms < 40), solid = ev.filter(e => e.ms >= 40);
+    ttReadout.textContent = `${real} of 3 presses. Captured: ` + ev.map(e => (e.ms < 40 ? "flicker " : e.kind + " ") + e.ms + " ms").join(", ") + ".";
+    if (real >= 3) {
+      const shortest = Math.min(...solid.map(e => e.ms)), worst = flick.length ? Math.max(...flick.map(e => e.ms)) : 0;
+      ttSuggest = Math.max(10, Math.min(200, round(flick.length ? worst + 10 : Math.min(50, shortest / 3), 5)));
+      ttReadout.textContent += ` Shortest real press or gap: ${shortest} ms. ` + (flick.length
+        ? `Longest flicker: ${worst} ms, so a ${ttSuggest} ms filter hides it.`
+        : `No flicker, so ${ttSuggest} ms is plenty.`) +
+        (ttSuggest * 2 > shortest ? " Careful: that is close to your shortest real press, so quick taps might be missed." : "");
+      document.getElementById("ttUse").textContent = `Use ${ttSuggest} ms`; document.getElementById("ttUse").disabled = false; sOk();
+    }
   } else {
     const held = p.end - p.start;
     const minV = tt.kind === "long" ? Math.max(3000, +document.getElementById("cancelHold").value + 1000) : 500;
@@ -1585,9 +1676,30 @@ document.getElementById("ttUse").addEventListener("click", () => {
   if (ttSuggest === null) return;
   const f = document.getElementById(TT[tt.kind].field);
   f.value = ttSuggest; renderSummary();
-  ttReadout.textContent = `Set to ${ttSuggest} ms. Press Save settings to send it to the hub.`; sOk();
+  // saved straight away, like "Use current signal", so a later hub test can't undo it
+  if (configActive) { document.getElementById("settingsForm").requestSubmit(); ttReadout.textContent = `Set to ${ttSuggest} ms and saved to the hub.`; }
+  else ttReadout.textContent = `Set to ${ttSuggest} ms. Save settings once the hub is in config mode.`;
+  sOk();
 });
 document.getElementById("ttAgain").addEventListener("click", () => ttOpen(tt.kind));
+// Typing delay: time between characters arriving in the test box, from a person or the hub
+const ttKeys = document.getElementById("ttKeys");
+ttKeys.addEventListener("input", () => {
+  if (tt.kind !== "keys") return;
+  const t = performance.now(); tt.keyTimes.push(t);
+  const k = tt.keyTimes, gaps = k.slice(1).map((x, i) => x - k[i]).filter(g => g < 2000);
+  if (!gaps.length) { ttReadout.textContent = "1 character so far…"; return; }
+  const avg = Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length);
+  ttReadout.textContent = `${k.length} characters. Time between them: average ${avg} ms, fastest ${Math.round(Math.min(...gaps))} ms, ` +
+    `slowest ${Math.round(Math.max(...gaps))} ms. The setting is ${document.getElementById("typeDelay").value} ms` +
+    " (what's saved on the hub is what it types at).";
+});
+document.getElementById("ttKeysHub").addEventListener("click", () => {
+  const i = +document.getElementById("ttKeysSlot").value;
+  if (i < 0) return;
+  tt.keyTimes = []; ttKeys.value = ""; ttReadout.textContent = "Hub is typing…";
+  runTest(i + 1, 0, 0, () => ttKeys.focus());
+});
 document.getElementById("ttClose").addEventListener("click", ttCloseBox);
 
 // ---------------------------------------------------------------- real switch presses (SW:1 / SW:0 lines)
@@ -1626,7 +1738,9 @@ function armTwoStep(btn, armedText, action) {
 }
 
 // ---------------------------------------------------------------- other actions
-fillColourSelect(document.getElementById("idleColour"), COLOURS.WARM_WHITE);
+fillColourSelect(document.getElementById("idleColour"), COLOURS.OFF);
+fillColourSelect(document.getElementById("configColour"), COLOURS.YELLOW);
+fillColourSelect(document.getElementById("restartColour"), COLOURS.WHITE);
 fillColourSelect(document.getElementById("cancelColour"), COLOURS.RED);
 fillColourSelect(document.getElementById("awayColour"), COLOURS.OFF);
 document.addEventListener("change", e => { if (e.target.tagName === "SELECT") updateSwatch(e.target); });
@@ -1676,10 +1790,11 @@ document.getElementById("settingsForm").addEventListener("submit", ev => {
   if (!configActive) return;
   const g = id => document.getElementById(id).value;
   const payload = [g("rssi"), g("debounce"), g("tapGap"), g("cancelHold"), g("typeDelay"),
-    Math.round(parseFloat(g("autoLock")) * 1000), document.getElementById("idleOn").checked ? 1 : 0,
-    g("idleColour"), g("cancelColour"), g("awayColour"), g("osType")];
+    Math.round(parseFloat(g("autoLock")) * 1000), parseInt(g("idleColour"), 16) ? 1 : 0,
+    parseInt(g("idleColour"), 16) ? g("idleColour") : hex6(COLOURS.WARM_WHITE), g("cancelColour"), g("awayColour"), g("osType")];
   if (fwHasNew) payload.push(Math.max(+g("actionHold"), +g("cancelHold") + 1000),
-    document.getElementById("lockOn").checked ? 1 : 0, document.getElementById("noBeacon").checked ? 1 : 0);
+    document.getElementById("lockOn").checked ? 1 : 0, document.getElementById("noBeacon").checked ? 1 : 0,
+    g("configColour"), g("restartColour"), g("cancelStyle"), g("configStyle"), g("restartStyle"), g("beaconStyle"), g("ledBright"));
   settingsSaving();
   send("SETCFG:" + payload.join(","));
 });
