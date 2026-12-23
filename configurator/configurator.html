@@ -41,6 +41,7 @@
   .status { font-weight: 600; }
   .swpick { min-width: 2.6rem; border-radius: 999px; }
   .swpick[aria-checked=true] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .swpick.lit { background: var(--ok); color: #08210f; border-color: var(--ok); box-shadow: 0 0 10px 3px var(--ok); transform: scale(1.15); }
   body.wiz #viewSetup > section[data-step]:not(.wizcur), body.wiz #viewSetup > form > section[data-step]:not(.wizcur) { display: none; }
   body.wiz .saveSettings { display: none; }
   .pill { display: inline-block; padding: .05rem .55rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
@@ -192,8 +193,8 @@
         <option value="0">Standard (Sleeve ground)</option>
         <option value="1">Shrub Hub adapter (Tip ground)</option>
       </select>
-      <p class="hint">Each switch works exactly like the single switch, with its own 8 tap slots. Switch 1, 2 and 3 are the splitter's
-        three plugs; if they come out in the wrong order or one does nothing, try the other layout.</p>
+      <p class="hint">Each switch works exactly like the single switch, with its own 8 tap slots. To find out which plug is which,
+        press each switch on the Test tab: its number lights up. If one does nothing, try the other layout.</p>
     </div>
   </section>
 
@@ -1072,7 +1073,7 @@ function pressStart() {
   clearTimeout(kb.timer);
   if (kb.taps === 0) showDots(0);
   kb.down = true; kb.start = performance.now();
-  bigSwitch.classList.add("down");
+  bigSwitch.classList.add("down"); litSwitch(testSw, true);
   ledOverride = kbHeldStage(0, kb.taps)[2]; showLed();
   kbStage.textContent = "Pressed"; sInfo();
   let lastStage = "down";
@@ -1086,7 +1087,7 @@ function pressStart() {
 function pressEnd() {
   if (!kb.down) return;
   clearInterval(kb.tick); kb.down = false;
-  bigSwitch.classList.remove("down");
+  bigSwitch.classList.remove("down"); litSwitch(testSw, false);
   const held = performance.now() - kb.start;
   if (held <= cfgCancelHold) {
     kb.taps++; showDots(kb.taps);
@@ -1869,11 +1870,11 @@ function onRealSwitch(down, sw = 0) {
   if (tt.kind) { down ? ttDown(t) : ttUp(t); return; }
   if (down) {
     if (t - realSw.lastUp > cfgTapGap) { realSw.taps = []; showDots(0); }
-    realSw.downAt = t; bigSwitch.classList.add("down");
+    realSw.downAt = t; bigSwitch.classList.add("down"); litSwitch(sw, true);
     kbStage.textContent = "Real switch" + (swCount() === 3 ? " " + (sw + 1) : "") + " pressed";
   } else if (realSw.downAt) {
     const len = Math.round(t - realSw.downAt), gap = realSw.lastUp && realSw.taps.length ? Math.round(realSw.downAt - realSw.lastUp) : null;
-    realSw.downAt = 0; realSw.lastUp = t; bigSwitch.classList.remove("down");
+    realSw.downAt = 0; realSw.lastUp = t; bigSwitch.classList.remove("down"); litSwitch(sw, false);
     if (len <= cfgCancelHold) {
       realSw.taps.push({ len, gap }); showDots(realSw.taps.length);
       kbStage.textContent = `Real switch: ${realSw.taps.length} tap${realSw.taps.length > 1 ? "s" : ""} · press ${realSw.taps.map(x => x.len).join("/")} ms` +
@@ -1883,6 +1884,10 @@ function onRealSwitch(down, sw = 0) {
 }
 // ---------------------------------------------------------------- switches (1 or 3, TRRS splitter)
 // pickers: Program tab (which switch's slots you edit) and Test tab (which switch Space presses)
+// Light up which switch is being pressed (3-switch mode), so it's easy to tell the three plugs apart
+function litSwitch(sw, on) {
+  document.querySelectorAll("#testSwPick .swpick").forEach(b => b.classList.toggle("lit", on && +b.dataset.sw === sw));
+}
 function pickSwitch(group, sw, focus) {
   group.querySelectorAll(".swpick").forEach(b => { const on = +b.dataset.sw === sw; b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
   if (group.id === "switchPick") { curSw = sw; fillProgSlot(); loadSlot(); renderSlotFlags(); }
