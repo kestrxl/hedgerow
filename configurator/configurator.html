@@ -44,7 +44,7 @@
   .swpick.lit { background: var(--ok); color: #08210f; border-color: var(--ok); box-shadow: 0 0 10px 3px var(--ok); transform: scale(1.15); }
   body.wiz #viewSetup > section[data-step]:not(.wizcur), body.wiz #viewSetup > form > section[data-step]:not(.wizcur) { display: none; }
   body.wiz .saveSettings { display: none; }
-  .pill { display: inline-block; padding: .05rem .55rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
+  .pill { display: inline-block; white-space: nowrap; padding: .05rem .55rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
           border: 1px solid var(--border); background: var(--panel2); }
   .pill.ok { color: var(--ok); border-color: var(--ok); }
   .pill.warn { color: var(--warn); border-color: var(--warn); }
@@ -82,6 +82,7 @@
                         position: relative; }
   .slotcircles button[aria-checked=true] { outline: 3px solid var(--focus); outline-offset: 3px; transform: scale(1.12); }
   .slotcircles button.empty { opacity: .45; }
+  .slotcircles button.guestedit { border: 3px dashed var(--danger); }
   .slotcircles button .nm { position: absolute; top: 3.35rem; left: 50%; transform: translateX(-50%); font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 3.8rem; text-shadow: none;
                             white-space: nowrap; max-width: 3.6rem; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
   .dots { display: flex; gap: .45rem; margin: .4rem 0 .2rem; }
@@ -158,8 +159,9 @@
       <span class="pill" id="beaconPill" hidden style="color:var(--danger);border-color:var(--danger);background:var(--danger-bg)">Beacon OFF</span>
     </div>
     <p id="fwWarn" class="warnbox" hidden role="alert"></p>
-    <p id="recoveryWarn" class="warnbox" hidden>Config mode was opened with the switch while the fob is away. To protect the passwords, the hub
-      only lets you bind a new fob (which wipes them) or wipe. Bring the fob close to change anything else.</p>
+    <p id="recoveryWarn" class="warnbox" hidden>Guest setup: config was opened with the switch while the fob is away. You can add or overwrite
+      slots and test the ones you save now, change timings and lights, or wipe. Passwords that were already saved can't be typed, and the
+      beacon, distance and lock settings stay as they are until the fob is back. Binding a different fob wipes every password.</p>
   </section>
 
 <div id="viewSetup" role="tabpanel" aria-labelledby="tabSetup">
@@ -586,7 +588,13 @@ const FRIENDLY = {
   "STATUS:FOB_BOUND:PASSWORDS_KEPT": "New fob bound. Passwords kept because the old fob was nearby.",
   "STATUS:FOB_BOUND:PASSWORDS_WIPED": "New fob bound. Stored passwords were wiped.",
   "STATUS:SETTINGS_SAVED": "Settings saved.",
-  "ERR:FOB_NEEDED": "The fob isn't nearby, so the hub only allows binding a new fob (which wipes the passwords) or wiping. Bring the fob close to change anything else."
+  "ERR:FOB_NEEDED": "The fob isn't nearby, so the hub refused that. Bring the fob close.",
+  "STATUS:SETTINGS_SAVED:SECURITY_KEPT": "Settings saved. The beacon, distance and lock settings were kept as they were, because the fob isn't here.",
+  "STATUS:GUEST_ENDED:FOB_BACK": "The fob is back: guest setup is over, everything is unlocked.",
+  "STATUS:GUEST_ENDED:USB": "Guest setup finished. Slots saved during it now need the fob like every other slot.",
+  "STATUS:GUEST_ENDED:RESTART": "Guest setup ended by the restart.",
+  "STATUS:GUEST_ENDED:IDLE_30_MIN": "Guest setup ended after 30 minutes without use.",
+  "STATUS:GUEST_ENDED:NEW_FOB": "Guest setup ended: a new fob is bound."
 };
 
 // ---------------------------------------------------------------- serial
@@ -644,7 +652,7 @@ async function disconnect() {
   const btn = document.getElementById("disconnectBtn");
   btn.disabled = true; btn.textContent = "Finishing…";
   logMsg(configActive ? "Leaving config mode and disconnecting…" : "Disconnecting…");
-  try { if (configActive) await withTimeout(send("EXIT_CONFIG"), 1500); await withTimeout(writeChain, 1500); } catch (e) {}
+  try { if (recovery) await withTimeout(send("GUEST_END"), 1500); if (configActive) await withTimeout(send("EXIT_CONFIG"), 1500); await withTimeout(writeChain, 1500); } catch (e) {}
   // Mark as disconnected BEFORE cancelling the reader, or the read loop would grab the port again
   // straight away and spin forever (this is what froze the page).
   connected = false;
@@ -725,6 +733,7 @@ function createSimHub() {
     names: ["Just a password", "Login: name, tab, password, enter", "Email sign-off", "Something funny", ...Array(20).fill("")],
     cols: Array(3).fill([0x500000, 0x782800, 0x3C3C00, 0x003C00, 0x000050, 0x190064, 0x320064, 0x500050]).flat(),
     config: false, led: -1, timers: [], busy: false,
+    guest: false, guestUntil: 0, fresh: new Set(), guestEdited: Array(24).fill(false),   // guestEdited is kept like flash
     avg: -50, near: true, lastInZone: Date.now(), lastHeard: 0   // the fake fob starts next to the hub;   // same proximity logic as the firmware
   };
   let ctl = null, open = false, rDone = false, stream = null;
@@ -733,9 +742,16 @@ function createSimHub() {
   const inRange = () => st.fob !== "" && st.near;
   const noBeacon = () => st.cfg[13] === 1;
   const canUse = () => noBeacon() || inRange();   // beacon off: works anywhere, like the planned firmware
-  // Planned firmware: config opened by the 10 s hold while the fob is away only allows bind (wipes) or wipe,
-  // so nobody can lower the threshold, turn the beacon off or plant a macro without the fob.
+  // Planned firmware, "guest" config: the 10 s hold while the fob is away (for example, IT setting up a new login).
+  // Allowed: add or overwrite slots, test the slots written in this guest session, timings, lights, wipe.
+  // Blocked: typing any slot that was there before, and every setting that weakens the fob check
+  // (threshold, lock delay, lock shortcut, lock on/off, beacon off). Binding a new fob wipes, as always.
+  // The guest session lives in RAM only: a restart, the fob coming back, 30 min idle or Finish ends it.
   const fobHere = () => !st.fob || canUse();
+  const GUEST_KEEP = [0, 5, 10, 12, 13];   // SETCFG fields a guest can't change
+  const guestOn = () => st.guest && !fobHere();
+  function guestEnd(why) { if (!st.guest) return; st.guest = false; st.fresh.clear(); out("GUEST:0"); out("STATUS:GUEST_ENDED:" + why); }
+  const touchGuest = () => { st.guestUntil = Date.now() + 30 * 60000; };
   const maskMacro = m => m.replace(/(\{[A-Za-z]+(?::[\d.]+)?\})|[^{]+|\{/g, (t, tok) => tok ? tok.toUpperCase() : "#####").replace(/(#####)+/g, "#####");
   const hex = n => n.toString(16).toUpperCase().padStart(6, "0");
   const scale = c => { const k = [0.5, 1, 2][st.cfg[20]] ?? 1, f = x => Math.min(255, Math.round(x * k));
@@ -753,17 +769,20 @@ function createSimHub() {
     out(`CFG:${c[0]},${c[1]},${c[2]},${c[3]},${c[4]},${c[5]},${c[6]},0x${hex(c[7])},0x${hex(c[8])},0x${hex(c[9])},${c[10]},${c[11]},${c[12]},${c[13]},0x${hex(c[14])},0x${hex(c[15])},${c.slice(16).join(",")}`);   // 23 values
     out("FOB:" + (st.fob || "NONE"));
     out("SLOTS:" + st.slots.map(x => x ? "1" : "0").join(""));
-    st.slots.forEach((x, i) => { if (x) out(`SSHAPE:${i}:${maskMacro(x)}`); });   // shape only: the text itself never leaves the hub
-    out("RECOVERY:" + (st.config && !fobHere() ? 1 : 0));
+    // shape only: the text itself never leaves the hub (and a guest doesn't even get the shape of older slots)
+    st.slots.forEach((x, i) => { if (x && (!guestOn() || st.fresh.has(i))) out(`SSHAPE:${i}:${maskMacro(x)}`); });
+    out("GUEST:" + (guestOn() ? 1 : 0));
+    out("FRESH:" + st.slots.map((x, i) => st.fresh.has(i) ? "1" : "0").join(""));
+    out("GUESTEDIT:" + st.guestEdited.map(x => x ? "1" : "0").join(""));
     st.cols.forEach((c, i) => out(`SCOL:${i}:0x${hex(c)}`));
     st.names.forEach((n, i) => out(`SNAME:${i}:${n}`));
   }
   // Type a slot into whatever has focus on this page, with the hub's tokens
-  async function typeSlot(text) {
+  async function typeSlot(text, guestOk) {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     let i = 0;
     while (i < text.length) {
-      if (!canUse()) break;
+      if (!canUse() && !guestOk) break;
       const el = document.activeElement;
       const isBox = el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
       const put = t => { if (isBox) { el.setRangeText(t, el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } };
@@ -804,7 +823,7 @@ function createSimHub() {
     st.busy = true;
     const taps = holdS ? n - 1 : n;
     let t = 0;
-    for (let k = 0; k < taps; k++) { const c = st.config ? st.cfg[14] : !canUse() ? st.cfg[9] : st.cols[base + Math.min(k, 7)]; later(t, () => led(c)); t += 250; }
+    for (let k = 0; k < taps; k++) { const c = st.config ? st.cfg[14] : !canUse() && !guestOn() ? st.cfg[9] : st.cols[base + Math.min(k, 7)]; later(t, () => led(c)); t += 250; }
     if (holdS) {
       const startAt = t, cancelAt = st.cfg[3];
       later(startAt, () => led(st.config ? st.cfg[14] : st.cols[base + Math.min(taps, 7)]));
@@ -815,13 +834,18 @@ function createSimHub() {
       t += holdS * 1000;
     }
     later(t + (holdS ? 50 : st.cfg[2]), async () => {
-      if (holdS * 1000 >= longMs && taps === 0) { st.config = !st.config; out(`EVENT:${tag}HOLD_CONFIG`); out(st.config ? "STATUS:CONFIG_ACTIVE:SWITCH" : "STATUS:CONFIG_EXITED:SWITCH"); out("RECOVERY:" + (st.config && !fobHere() ? 1 : 0)); }
-      else if (holdS * 1000 >= longMs && taps === 1) { out(`EVENT:${tag}HOLD_RESTART`); out("STATUS:RESTARTING:SWITCH"); blinkFor(st.cfg[15], 600, st.cfg[18]); st.config = false; later(700, () => out("STATUS:CONFIG_EXITED:RESTART")); }
+      if (holdS * 1000 >= longMs && taps === 0) { st.config = !st.config; out(`EVENT:${tag}HOLD_CONFIG`); out(st.config ? "STATUS:CONFIG_ACTIVE:SWITCH" : "STATUS:CONFIG_EXITED:SWITCH");
+        if (st.config && !fobHere() && !st.guest) { st.guest = true; st.fresh.clear(); }
+        if (st.guest) touchGuest();
+        out("GUEST:" + (guestOn() ? 1 : 0)); }
+      else if (holdS * 1000 >= longMs && taps === 1) { out(`EVENT:${tag}HOLD_RESTART`); out("STATUS:RESTARTING:SWITCH"); blinkFor(st.cfg[15], 600, st.cfg[18]); st.config = false; guestEnd("RESTART"); later(700, () => out("STATUS:CONFIG_EXITED:RESTART")); }
       else if (holdS) { out(`EVENT:${tag}CANCEL`); blinkFor(st.cfg[8], 400, st.cfg[16]); await new Promise(r => setTimeout(r, 400)); }
       else {
-        const why = st.config ? "CONFIG_MODE" : !canUse() ? "FOB_OUT_OF_RANGE" : taps > 8 ? "TOO_MANY" : !st.slots[base + taps - 1] ? "EMPTY_SLOT" : preview ? "PREVIEW" : "TYPING";
+        const idx = base + taps - 1, guestSlot = guestOn() && st.fresh.has(idx);
+        const why = st.config ? "CONFIG_MODE" : taps > 8 ? "TOO_MANY" : !canUse() && !guestOn() ? "FOB_OUT_OF_RANGE"
+          : !st.slots[idx] ? "EMPTY_SLOT" : !canUse() && !guestSlot && !preview ? "NEEDS_FOB" : preview ? "PREVIEW" : "TYPING";
         out(`EVENT:${tag}TAPS:${taps}:${why}`);
-        if (why === "TYPING") { led(st.cols[base + taps - 1]); await typeSlot(st.slots[base + taps - 1]); }
+        if (why === "TYPING") { if (guestSlot) touchGuest(); led(st.cols[idx]); await typeSlot(st.slots[idx], guestSlot); }
         if (why === "PREVIEW") await new Promise(r => setTimeout(r, 600));
       }
       st.busy = false; idleLed();
@@ -829,22 +853,26 @@ function createSimHub() {
   }
   function command(cmd) {
     if (cmd === "HELLO") return out("HELLO:HEDGEROW:simulated");
-    if (cmd === "RESTART") { out("STATUS:RESTARTING:USB"); st.config = false; return later(600, () => { out("STATUS:CONFIG_EXITED:RESTART"); idleLed(); }); }
+    if (cmd === "RESTART") { out("STATUS:RESTARTING:USB"); st.config = false; guestEnd("RESTART"); return later(600, () => { out("STATUS:CONFIG_EXITED:RESTART"); idleLed(); }); }
     if (/^(S[123]:)?\\/.test(cmd)) return gesture(cmd);
     if (cmd === "ENTER_CONFIG") {
       if (st.config) return out("STATUS:CONFIG_ACTIVE:ALREADY");
       if (st.fob === "" || canUse()) { st.config = true; out("STATUS:CONFIG_ACTIVE:USB"); return idleLed(); }
+      if (st.guest) { touchGuest(); st.config = true; out("STATUS:CONFIG_ACTIVE:GUEST"); out("GUEST:1"); return idleLed(); }   // back after a test press
       return out("ERR:FOB_NOT_IN_RANGE_HOLD_SWITCH_10S");
     }
     if (cmd === "SWMUTE:1" || cmd === "SWMUTE:0") { st.mute = cmd.endsWith("1"); return out("STATUS:SWITCH_" + (st.mute ? "MUTED" : "LIVE")); }
     if (!st.config) return out("ERR:NOT_IN_CONFIG_MODE");
     if (cmd === "EXIT_CONFIG") { st.config = false; out("STATUS:CONFIG_EXITED:USB"); return idleLed(); }
+    if (cmd === "GUEST_END") { guestEnd("USB"); return sendCfg(); }
     if (cmd === "GETCFG") return sendCfg();
-    if (/^(SETCFG|SETSLOT|SETCOL|SETNAME):/.test(cmd) && !fobHere()) return out("ERR:FOB_NEEDED");
-    if (cmd === "WIPE") { st.slots.fill(""); st.names.fill(""); out("STATUS:ALL_PASSWORDS_WIPED"); return sendCfg(); }
+    if (guestOn()) touchGuest();
+    if (cmd === "WIPE") { st.slots.fill(""); st.names.fill(""); st.fresh.clear(); st.guestEdited.fill(false); out("STATUS:ALL_PASSWORDS_WIPED"); return sendCfg(); }
     if (cmd.startsWith("REBIND:")) {
       const keep = st.fob !== "" && inRange();
       if (!keep) { st.slots.fill(""); st.names.fill(""); }
+      if (!keep) { st.fresh.clear(); st.guestEdited.fill(false); }
+      guestEnd("NEW_FOB");
       st.fob = cmd.slice(7).toUpperCase(); st.near = false; st.lastHeard = 0;
       out(keep ? "STATUS:FOB_BOUND:PASSWORDS_KEPT" : "STATUS:FOB_BOUND:PASSWORDS_WIPED"); return sendCfg();
     }
@@ -853,7 +881,9 @@ function createSimHub() {
       const i = +m[1]; if (i > 23) return out("ERR:BAD_SLOT");
       if (!st.fob) return out("ERR:BIND_FOB_FIRST");
       if (m[3].length > 127) return out("ERR:TOO_LONG_MAX_127");
-      st.cols[i] = parseInt(m[2], 16) & 0xFFFFFF; st.slots[i] = m[3];
+      st.cols[i] = parseInt(m[2], 16) & 0xFFFFFF; st.slots[i] = m[3];   // always the whole text: there is no partial edit
+      if (guestOn()) { if (m[3]) st.fresh.add(i); else st.fresh.delete(i); st.guestEdited[i] = true; }
+      else st.guestEdited[i] = false;   // saved again with the fob: no longer flagged
       return later(500, () => { out(`STATUS:SLOT_${i + 1}_${m[3] ? "SAVED" : "CLEARED"}`); sendCfg(); });   // the real hub takes a moment too
     }
     if ((m = cmd.match(/^SETCOL:(\d+):(.*)$/))) { const i = +m[1]; if (i > 23) return out("ERR:BAD_SLOT"); st.cols[i] = parseInt(m[2], 16) & 0xFFFFFF; out(`STATUS:SLOT_${i + 1}_COLOUR_SAVED`); return sendCfg(); }
@@ -865,7 +895,9 @@ function createSimHub() {
       v[11] = Math.min(30000, Math.max(3000, v[11], v[3] + 1000)); v[12] = v[12] ? 1 : 0; v[13] = v[13] ? 1 : 0;
       for (let k = 16; k <= 19; k++) v[k] = Math.min(2, Math.max(0, v[k])); v[20] = Math.min(2, Math.max(0, v[20]));
       v[21] = v[21] === 3 ? 3 : 1; v[22] = v[22] ? 1 : 0;
-      st.cfg = v; out("STATUS:SETTINGS_SAVED"); idleLed(); return sendCfg();
+      const kept = guestOn() && GUEST_KEEP.some(k => v[k] !== st.cfg[k]);
+      if (guestOn()) GUEST_KEEP.forEach(k => v[k] = st.cfg[k]);
+      st.cfg = v; out(kept ? "STATUS:SETTINGS_SAVED:SECURITY_KEPT" : "STATUS:SETTINGS_SAVED"); idleLed(); return sendCfg();
     }
     out("ERR:UNKNOWN_COMMAND");
   }
@@ -880,13 +912,14 @@ function createSimHub() {
     const needed = st.near ? st.cfg[0] - 6 : st.cfg[0];
     if (st.avg >= needed) {
       st.lastInZone = now;
-      if (!st.near) { st.near = true; out("RANGE:1"); if (!st.busy) idleLed(); }
+      if (!st.near) { st.near = true; out("RANGE:1"); guestEnd("FOB_BACK"); if (st.config) sendCfg(); if (!st.busy) idleLed(); }
     } else if (st.near && now - st.lastInZone > st.cfg[5]) {
       st.near = false; out("RANGE:0");
       if (!st.config && st.cfg[12] === 1 && !noBeacon() && st.cfg[10] !== 2) out("EVENT:LOCK");   // lock is opt-in now
       if (!st.busy) idleLed();
     }
   }, 100);
+  const guestTimer = setInterval(() => { if (open && st.guest && Date.now() > st.guestUntil) guestEnd("IDLE_30_MIN"); }, 5000);
   const configBlink = setInterval(() => { if (open && (st.config || noBeacon()) && !st.busy) idleLed(); }, 100);
   // Fake nearby devices and fob signal while in config mode
   const ticker = setInterval(() => {
@@ -914,7 +947,7 @@ function createSimHub() {
       const lockIn = st.near && st.avg < st.cfg[0] - 6 ? Math.max(0, st.cfg[5] - (Date.now() - st.lastInZone)) : null;
       return { bound: !!st.fob, avg: st.avg, near: st.near, needed: st.near ? st.cfg[0] - 6 : st.cfg[0], lockIn };
     },
-    async close() { open = false; st.timers.forEach(clearTimeout); clearInterval(ticker); clearInterval(proximity); clearInterval(configBlink); try { ctl && ctl.close(); } catch (e) {} },
+    async close() { open = false; st.timers.forEach(clearTimeout); clearInterval(ticker); clearInterval(proximity); clearInterval(configBlink); clearInterval(guestTimer); try { ctl && ctl.close(); } catch (e) {} },
     getInfo() { return {}; }
   };
 }
@@ -930,11 +963,13 @@ document.getElementById("simBtn").addEventListener("click", async () => {
 // ---------------------------------------------------------------- incoming lines
 const devices = new Map();   // key -> {id, mac, ib, name, rssi, seen}
 let lastFobRssi = null;
-let slotFlags = "0".repeat(24);   // 8 slots per switch, up to 3 switches
+let slotFlags = "0".repeat(24);
+let freshFlags = "0".repeat(24), guestEditFlags = "0".repeat(24);   // guest setup: slots saved this session / changed without the fob   // 8 slots per switch, up to 3 switches
 const slotShapes = Array(24).fill(null);   // macro shape from the hub (every typed character as #####), for export
 
 // Switch presses reported by the hub, so wiring can be checked from here
 const SWITCH_WHY = {
+  NEEDS_FOB: "saved before the fob left, so it needs the fob; nothing typed",
   TYPING: "typing that slot", PREVIEW: "colour check, nothing typed", EMPTY_SLOT: "that slot is empty, nothing typed",
   FOB_OUT_OF_RANGE: "fob out of range, nothing typed", CONFIG_MODE: "nothing is typed while in config mode",
   TOO_MANY: "more than 8 taps, ignored"
@@ -1244,7 +1279,9 @@ function handleLine(line) {
   if (line.startsWith("FOB:")) { const f = line.slice(4); document.getElementById("fobId").textContent = f === "NONE" ? "none" : f; return; }
   if (line.startsWith("SLOTS:")) { slotFlags = line.slice(6).padEnd(24, "0"); renderSlotFlags(); return; }
   if (line.startsWith("SSHAPE:")) { const m = line.match(/^SSHAPE:(\d+):(.*)$/); if (m) slotShapes[+m[1]] = m[2]; return; }
-  if (line.startsWith("RECOVERY:")) { setRecovery(line === "RECOVERY:1"); return; }
+  if (line.startsWith("GUEST:")) { setRecovery(line === "GUEST:1"); return; }
+  if (line.startsWith("FRESH:")) { freshFlags = line.slice(6).padEnd(24, "0"); renderSlotFlags(); return; }
+  if (line.startsWith("GUESTEDIT:")) { guestEditFlags = line.slice(10).padEnd(24, "0"); renderSlotFlags(); return; }
   if (line.startsWith("SCOL:")) {
     const [, i, c] = line.split(":"); slotCols[+i] = hex6(parseInt(c, 16));
     if (+progSlot.value === +i && !pendingSave) setColourSelect(progCol, parseInt(c, 16));
@@ -1275,7 +1312,7 @@ function handleLine(line) {
   }
   if (onSaveStatus(line)) { logMsg("< " + (FRIENDLY[line] || line)); return; }
   if (Date.now() < bulkQuiet && line.startsWith("STATUS:SLOT_")) { logMsg("< " + line); return; }   // many colours at once: no sound for each
-  if (line === "STATUS:SETTINGS_SAVED") settingsSaved();
+  if (line.startsWith("STATUS:SETTINGS_SAVED")) settingsSaved();
   if (line.startsWith("STATUS:RESTARTING")) { expectRestart = true; sInfo(); }
   else if (line.startsWith("STATUS:CONFIG_ACTIVE")) {
     setConfigActive(true); send("GETCFG"); sOk();
@@ -1379,6 +1416,7 @@ function applyNewFw() {
   document.getElementById("newFwNote").hidden = fwHasNew;
   document.querySelectorAll(".nextfw").forEach(e => e.hidden = fwHasNew);
   document.getElementById("noBeaconWarn").hidden = !document.getElementById("noBeacon").checked;
+  if (typeof recovery !== "undefined" && recovery) GUEST_LOCKED.forEach(id => document.getElementById(id).disabled = true);
 }
 document.getElementById("noBeacon").addEventListener("change", applyNewFw);
 
@@ -1400,7 +1438,7 @@ function setConfigActive(on) {
   document.querySelectorAll("#secFob button, #secFob input[type=radio], #secSlots button, #secSlots input, #secSlots select, .saveSettings, #wipeBtn, #bleList, .timetest")
     .forEach(el => el.disabled = !on);
   document.getElementById("useRssiBtn").disabled = !on || lastFobRssi === null;
-  if (!on) { devices.clear(); bleList.length = 0; if (typeof setRecovery === "function") setRecovery(false); }
+  if (!on) { devices.clear(); bleList.length = 0; if (!connected && typeof setRecovery === "function") setRecovery(false); }
   applyNewFw();
 }
 
@@ -1437,8 +1475,8 @@ function renderSlotFlags() {
   for (const id of ["testTaps", "typeSlot"]) {
     const sel = document.getElementById(id), k = sel.value;
     sel.length = 0;
-    for (let j = 0; j < swCount() * 8; j++) if (slotFlags[j] === "1") sel.add(new Option(slotLabel(j) + (slotNames[j] ? " · " + slotNames[j] : ""), j));
-    if (!sel.length) { const o = new Option("No slots saved yet", ""); o.disabled = true; sel.add(o); }
+    for (let j = 0; j < swCount() * 8; j++) if (typeable(j)) sel.add(new Option(slotLabel(j) + (slotNames[j] ? " · " + slotNames[j] : ""), j));
+    if (!sel.length) { const o = new Option(recovery ? "No slots saved in this guest setup yet" : "No slots saved yet", ""); o.disabled = true; sel.add(o); }
     if ([...sel.options].some(o => o.value === k)) sel.value = k;
   }
   if (typeof setTestButtons === "function" && typeof testRun !== "undefined") setTestButtons();
@@ -1449,7 +1487,13 @@ function renderSlotFlags() {
     sw.className = "swatch"; sw.style.background = swatchCss(parseInt(slotCols[i], 16));
     t.textContent = `${tapsText(i % 8)}: ${slotNames[i] || "no name"}`;
     p.className = "pill " + (slotFlags[i] === "1" ? "ok" : ""); p.textContent = slotFlags[i] === "1" ? "saved" : "empty";
-    li.append(sw, t, p); list.appendChild(li);
+    if (recovery && slotFlags[i] === "1" && freshFlags[i] !== "1") { p.className = "pill warn"; p.textContent = "saved, needs the fob"; }
+    li.append(sw, t, p);
+    if (guestEditFlags[i] === "1" && !recovery) {
+      const gp = document.createElement("span"); gp.className = "pill bad"; gp.textContent = "saved without fob";
+      gp.title = "Saved during a guest setup. Check it, then save it again to clear this."; li.append(gp);
+    }
+    list.appendChild(li);
   }
 }
 // Load the chosen slot's name and colour into the editor (password boxes always start empty)
@@ -1662,7 +1706,8 @@ function renderSlotCircles() {
     b.classList.toggle("empty", !saved);
     b.setAttribute("aria-checked", i === cur); b.tabIndex = i === cur ? 0 : -1;
     b.setAttribute("aria-label", `${slotLabel(i)}, ${slotNames[i] || "no name"}, ${saved ? "saved" : "empty"}`);
-    b.title = `${slotLabel(i)}: ${slotNames[i] || "no name"} (${saved ? "saved" : "empty"})`;
+    b.title = `${slotLabel(i)}: ${slotNames[i] || "no name"} (${saved ? "saved" : "empty"})` + (guestEditFlags[i] === "1" ? ", changed without the fob" : "");
+    b.classList.toggle("guestedit", guestEditFlags[i] === "1");
     b.disabled = false;
   });
 }
@@ -1694,6 +1739,7 @@ function renderSummary() {
     if (empties.length) rows.push([`Switch ${s + 1}: ${empties.length === 8 ? "any taps" : empties.join(", ") + " taps"}`, "Nothing (empty)", "—"]);
   }
   if (three) rows.push(["Any switch", "Holds work the same on all three switches", ""]);
+  if (recovery) rows.unshift(["Guest setup", "<strong>Only slots saved in this guest setup type; the rest need the fob</strong>", ""]);
   const sig = (name, words, slow) => {
     const c = sigCol(name), st = sigStyle(name);
     if (st === 2 || !c) return dot(0) + "no light";
@@ -1752,7 +1798,7 @@ function ttOpen(kind) {
   ttBox.hidden = false;
   if (TT[kind].keys) {
     const sel = document.getElementById("ttKeysSlot"); sel.innerHTML = "";
-    slotFlags.split("").forEach((f, i) => { if (f === "1" && i < swCount() * 8) sel.add(new Option(slotLabel(i) + (slotNames[i] ? " · " + slotNames[i] : ""), i)); });
+    slotFlags.split("").forEach((f, i) => { if (typeable(i) && i < swCount() * 8) sel.add(new Option(slotLabel(i) + (slotNames[i] ? " · " + slotNames[i] : ""), i)); });
     if (!sel.length) sel.add(new Option("no saved slots", -1));
     document.getElementById("ttKeysHub").disabled = !connected || !sel.length || sel.value === "-1";
     ttKeys.focus(); return;
@@ -1924,15 +1970,21 @@ document.querySelectorAll("input.ms").forEach(inp => inp.addEventListener("chang
   if (inp.value !== "" && !isNaN(v)) inp.value = Math.max(lo, Math.min(hi, v));
 }));
 
-// ---------------------------------------------------------------- recovery: config without the fob
-// (Next firmware: after a 10 s hold with the fob away, the hub only allows binding a new fob, which wipes, or wiping.)
+// ---------------------------------------------------------------- guest setup: config without the fob
+// (Next firmware. The hub enforces it; the page only greys out what the hub would refuse and explains.)
 let recovery = false;
+const GUEST_LOCKED = ["rssi", "useRssiBtn", "autoLock", "lockOn", "osType", "noBeacon"];
 function setRecovery(on) {
-  recovery = on;
-  const w = document.getElementById("recoveryWarn");
-  w.hidden = !on;
-  if (on) document.getElementById("modePill").textContent = "Config mode: fob not here, bind or wipe only";
+  const was = recovery; recovery = on;
+  document.getElementById("recoveryWarn").hidden = !on;
+  if (on) document.getElementById("modePill").textContent = "Guest setup: new slots only";
+  else if (was && configActive) document.getElementById("modePill").textContent = "Config mode: changes allowed";
+  for (const id of GUEST_LOCKED) { const el = document.getElementById(id); if (on) el.disabled = true; el.title = on ? "Needs the fob" : ""; }
+  if (was && !on) { applyNewFw(); document.getElementById("useRssiBtn").disabled = !configActive || lastFobRssi === null; document.getElementById("autoLock").disabled = false; document.getElementById("osType").disabled = false; document.getElementById("rssi").disabled = false; }
+  renderSlotFlags();
 }
+// In guest setup only the slots saved this session can be typed
+const typeable = i => slotFlags[i] === "1" && (!recovery || freshFlags[i] === "1");
 
 // ---------------------------------------------------------------- setup wizard
 const WIZ = [
